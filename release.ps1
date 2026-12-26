@@ -32,11 +32,11 @@ if ($missing) {
         & "$msys\usr\bin\pacman.exe" $(if ($fresh) { "-Sy" } else { "-S" }) --needed --noconfirm mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-lld mingw-w64-clang-x86_64-premake make
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+& "$PSScriptRoot\tools\natives.ps1"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 premake5 gmake
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 make -C build config=Release
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& "$PSScriptRoot\tools\natives.ps1"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "Built build\winmm.dll"
 exit 0

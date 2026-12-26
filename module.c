@@ -1,4 +1,5 @@
 #include "core.h"
+#include "ext/natives/natives_layout.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,22 @@ static DWORD WINAPI module_epoch(void *engine)
         }
 }
 
+static void module_lines(s32 level, const char *folder, const char *text, u32 length)
+{
+        u32 from = 0;
+        while (from <= length) {
+                u32 to = from;
+                while (to < length && text[to] != '\n') {
+                        to++;
+                }
+                u32 shown = to > from && text[to - 1] == '\r' ? to - from - 1 : to - from;
+                if (shown || from == 0) {
+                        client_log(level, "%s: %.*s", folder, (int)shown, text + from);
+                }
+                from = to + 1;
+        }
+}
+
 static void module_report(Resource *resource, const char *what, wasmtime_error_t *error, wasm_trap_t *trap)
 {
         wasm_byte_vec_t message = { 0 };
@@ -33,7 +50,8 @@ static void module_report(Resource *resource, const char *what, wasmtime_error_t
                 wasm_trap_message(trap, &message);
                 wasm_trap_delete(trap);
         }
-        client_log(LOG_ERROR, "%s failed in %s: %.*s", resource->folder, what, (int)message.size, message.data ? message.data : "");
+        client_log(LOG_ERROR, "%s failed in %s:", resource->folder, what);
+        module_lines(LOG_ERROR, resource->folder, message.data ? message.data : "", (u32)message.size);
         wasm_byte_vec_delete(&message);
 }
 
@@ -68,7 +86,7 @@ static wasm_trap_t *module_log(void *env, wasmtime_caller_t *caller, wasmtime_va
         if (!text) {
                 return module_trap("log was given text outside the module's memory");
         }
-        client_log(args[0].i32 >= 2 ? LOG_ERROR : args[0].i32 == 1 ? LOG_WARN : LOG_INFO, "%s: %.*s", resource->folder, (int)length, text);
+        module_lines(args[0].i32 >= 2 ? LOG_ERROR : args[0].i32 == 1 ? LOG_WARN : LOG_INFO, resource->folder, text, length);
         return NULL;
 }
 
@@ -149,7 +167,9 @@ static bool module_call(Resource *resource, const wasmtime_func_t *function, con
         wasm_trap_t *trap = NULL;
         Resource *outer = module_running;
         module_running = resource;
+        module_text_count = 0;
         wasmtime_error_t *error = wasmtime_func_call(context, function, args, count, NULL, 0, &trap);
+        module_text_count = 0;
         module_running = outer;
         if (error || trap) {
                 module_report(resource, what, error, trap);
@@ -178,6 +198,7 @@ typedef struct ModuleCall {
 
 static ModuleEvent module_events[2][4096];
 static size_t module_event_counts[2];
+static size_t module_event_bytes[2];
 static int module_event_queue;
 static ModuleCall module_calls[8];
 static size_t module_call_depth;
@@ -214,6 +235,7 @@ void module_events_next_frame(void)
                 free(module_events[delivered][i].record);
         }
         module_event_counts[delivered] = 0;
+        module_event_bytes[delivered] = 0;
         module_event_queue = delivered;
 }
 
@@ -230,13 +252,18 @@ static wasm_trap_t *module_emit(void *env, wasmtime_caller_t *caller, wasmtime_v
         if (!to || !name || !data || to_size >= sizeof module_events[0][0].to || name_size == 0) {
                 return module_trap("emit was given its target, name or arguments outside the module's memory");
         }
+        if (name_size + data_size > 1u << 20) {
+                return module_trap("emit was given more than 1 MB of name and arguments");
+        }
         size_t *queued = &module_event_counts[module_event_queue];
-        ModuleEvent *event = *queued < sizeof module_events[0] / sizeof *module_events[0] ? &module_events[module_event_queue][*queued] : NULL;
+        bool room = *queued < sizeof module_events[0] / sizeof *module_events[0] && module_event_bytes[module_event_queue] + data_size <= 64u << 20;
+        ModuleEvent *event = room ? &module_events[module_event_queue][*queued] : NULL;
         char *record = event ? module_record(resource->folder, (u32)strlen(resource->folder), name, name_size, data, data_size, &event->size) : NULL;
         if (record) {
                 memcpy(event->to, to, to_size);
                 event->to[to_size] = 0;
                 event->record = record;
+                module_event_bytes[module_event_queue] += event->size;
                 (*queued)++;
         }
         args[0].i32 = record != NULL;
@@ -274,6 +301,9 @@ static wasm_trap_t *module_export_call(void *env, wasmtime_caller_t *caller, was
         const char *data = module_text_at(resource, caller, (u32)args[4].i32, data_size);
         if (!target || !name || !data) {
                 return module_trap("export_call was given its resource, name or arguments outside the module's memory");
+        }
+        if (name_size + data_size > 1u << 20) {
+                return module_trap("export_call was given more than 1 MB of name and arguments");
         }
         free(resource->answer);
         resource->answer = NULL;
@@ -333,6 +363,9 @@ static wasm_trap_t *module_export_return(void *env, wasmtime_caller_t *caller, w
         const char *answer = module_text_at(env, caller, (u32)args[1].i32, size);
         if (!call || call->callee != env || !answer) {
                 return module_trap("export_return was called outside an export, or with its answer outside the module's memory");
+        }
+        if (size > 1u << 20) {
+                return module_trap("export_return was given an answer of more than 1 MB");
         }
         free(call->answer);
         call->answer = malloc(size ? size : 1);
@@ -433,9 +466,38 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
         if (!memory || hash == 0 || given > 32 || (u64)at + (u64)given * 8 > size || room < written || (u64)out + (u64)room * 8 > size) {
                 return module_trap("a native call was given its arguments or results outside the module's memory, or too little room for its results");
         }
+        size_t low = 0;
+        size_t high = sizeof module_layouts / sizeof *module_layouts;
+        while (low < high) {
+                size_t mid = low + (high - low) / 2;
+                if (module_layouts[mid].hash < hash) {
+                        low = mid + 1;
+                } else {
+                        high = mid;
+                }
+        }
+        bool known = low < sizeof module_layouts / sizeof *module_layouts && module_layouts[low].hash == hash;
+        if (!resource->trusted && !known) {
+                return module_trap("a native call named a native with no known argument types, which resources can't call");
+        }
+        if (!resource->trusted && given != module_layouts[low].cells) {
+                return module_trap("a native call was given another number of argument cells than the native takes");
+        }
         _Alignas(16) u64 call[32];
-        _Alignas(16) u64 scratch[32][4];
+        static _Alignas(16) u64 scratch[32][32];
         memcpy(call, memory + at, (size_t)given * 8);
+        u32 texted = 0;
+        for (u32 k = 0; k < texts; k++) {
+                texted |= module_text_args[k] < 32 ? 1u << module_text_args[k] : 0;
+        }
+        for (u32 i = 0; i < given && !resource->trusted; i++) {
+                if ((module_layouts[low].pointers >> i & 1) && !((outs | texted) >> i & 1)) {
+                        return module_trap("a native call put a value of its own where the native takes a pointer, which only the SDK fills");
+                }
+                if ((module_layouts[low].objects >> i & 1) && call[i] != 0) {
+                        return module_trap("a native call passed a game object address, which resources can't make, so only 0 is taken there");
+                }
+        }
         for (u32 k = 0; k < texts; k++) {
                 if (module_text_args[k] < given) {
                         call[module_text_args[k]] = (u64)(uintptr_t)module_texts[k];

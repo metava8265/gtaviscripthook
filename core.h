@@ -35,6 +35,7 @@ typedef struct Resource {
         u32 answer_size;
         size_t event_at;
         u32 memory_limit;
+        bool trusted;
         u64 stamp;
         u64 seen;
         bool exports;

@@ -25,8 +25,8 @@ The scripthook has three parts: the mod loader, the resource runtime and the ove
 - A resource call that runs longer than about half a second is stopped.
 - A fault in one resource stops only that resource.
 - A game crash writes a small dump to `crashes/` and logs where it happened.
-- Natives are found by their hashes in `ext/natives/hashes-1.0.2.1.txt`.
-- Up to 4096 events are delivered per frame.
+- Natives are found by scanning the game exe for their handlers.
+- Up to 4096 events, 64 MB in all, are delivered per frame.
 - The scripthook also loads the other `.asi` plugins next to it.
 
 ### Limitations

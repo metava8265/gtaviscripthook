@@ -18,13 +18,67 @@ public struct Entity : IEquatable<Entity> {
         }
 
         public bool Exists => Low != 0 || High != 0;
+
         public bool Equals(Entity other) => Low == other.Low && High == other.High;
+
         public override bool Equals(object other) => other is Entity entity && Equals(entity);
+
         public override int GetHashCode() => HashCode.Combine(Low, High);
+
         public static bool operator ==(Entity a, Entity b) => a.Equals(b);
+
         public static bool operator !=(Entity a, Entity b) => !a.Equals(b);
+
         public static implicit operator bool(Entity entity) => entity.Exists;
+
         public override string ToString() => High.ToString("x16") + Low.ToString("x16");
+}
+
+public struct Vector2 {
+        public float X;
+        public float Y;
+
+        public Vector2(float x, float y)
+        {
+                X = x;
+                Y = y;
+        }
+
+        public static Vector2 FromHeading(float heading) => new Vector2(-MathF.Sin(heading), MathF.Cos(heading));
+
+        public Vector2 Add(Vector2 b) => new Vector2(X + b.X, Y + b.Y);
+
+        public Vector2 Sub(Vector2 b) => new Vector2(X - b.X, Y - b.Y);
+
+        public Vector2 Scale(float by) => new Vector2(X * by, Y * by);
+
+        public Vector2 Neg() => new Vector2(-X, -Y);
+
+        public float Dot(Vector2 b) => X * b.X + Y * b.Y;
+
+        public float LengthSquared() => X * X + Y * Y;
+
+        public float Length() => MathF.Sqrt(LengthSquared());
+
+        public float Distance(Vector2 b) => Sub(b).Length();
+
+        public Vector2 Normalize()
+        {
+                float size = Length();
+                return size > 0 ? Scale(1 / size) : new Vector2(0, 0);
+        }
+
+        public Vector2 Lerp(Vector2 b, float t) => new Vector2(X + (b.X - X) * t, Y + (b.Y - Y) * t);
+
+        public bool Equals(Vector2 b, float tolerance = 1e-6f) => MathF.Abs(X - b.X) <= tolerance && MathF.Abs(Y - b.Y) <= tolerance;
+
+        public float Heading()
+        {
+                float angle = MathF.Atan2(-X, Y);
+                return angle < 0 ? angle + 2 * MathF.PI : angle;
+        }
+
+        public override string ToString() => Engine.Text(X) + " " + Engine.Text(Y);
 }
 
 public struct Vector3 {
@@ -39,7 +93,229 @@ public struct Vector3 {
                 Z = z;
         }
 
+        public static Vector3 Zero => new Vector3(0, 0, 0);
+
+        public static Vector3 Right => new Vector3(1, 0, 0);
+
+        public static Vector3 Forward => new Vector3(0, 1, 0);
+
+        public static Vector3 Up => new Vector3(0, 0, 1);
+
+        public static Vector3 FromHeading(float heading, float pitch = 0)
+        {
+                float flat = MathF.Cos(pitch);
+                return new Vector3(-MathF.Sin(heading) * flat, MathF.Cos(heading) * flat, MathF.Sin(pitch));
+        }
+
+        public Vector3 Add(Vector3 b) => new Vector3(X + b.X, Y + b.Y, Z + b.Z);
+
+        public Vector3 Sub(Vector3 b) => new Vector3(X - b.X, Y - b.Y, Z - b.Z);
+
+        public Vector3 Scale(float by) => new Vector3(X * by, Y * by, Z * by);
+
+        public Vector3 Neg() => new Vector3(-X, -Y, -Z);
+
+        public float Dot(Vector3 b) => X * b.X + Y * b.Y + Z * b.Z;
+
+        public Vector3 Cross(Vector3 b) => new Vector3(Y * b.Z - Z * b.Y, Z * b.X - X * b.Z, X * b.Y - Y * b.X);
+
+        public float LengthSquared() => X * X + Y * Y + Z * Z;
+
+        public float Length() => MathF.Sqrt(LengthSquared());
+
+        public float DistanceSquared(Vector3 b) => Sub(b).LengthSquared();
+
+        public float Distance(Vector3 b) => MathF.Sqrt(DistanceSquared(b));
+
+        public float Distance2d(Vector3 b) => MathF.Sqrt((X - b.X) * (X - b.X) + (Y - b.Y) * (Y - b.Y));
+
+        public Vector3 Normalize()
+        {
+                float size = Length();
+                return size > 0 ? Scale(1 / size) : Zero;
+        }
+
+        public Vector3 Lerp(Vector3 b, float t) => new Vector3(X + (b.X - X) * t, Y + (b.Y - Y) * t, Z + (b.Z - Z) * t);
+
+        public bool Equals(Vector3 b, float tolerance = 1e-6f) => MathF.Abs(X - b.X) <= tolerance && MathF.Abs(Y - b.Y) <= tolerance && MathF.Abs(Z - b.Z) <= tolerance;
+
+        public float AngleTo(Vector3 b)
+        {
+                float lengths = MathF.Sqrt(LengthSquared() * b.LengthSquared());
+                return lengths > 0 ? MathF.Acos(MathF.Min(1, MathF.Max(-1, Dot(b) / lengths))) : 0;
+        }
+
+        public float Heading() => new Vector2(X, Y).Heading();
+
         public override string ToString() => Engine.Text(X) + " " + Engine.Text(Y) + " " + Engine.Text(Z);
+}
+
+public struct Quaternion {
+        public float X;
+        public float Y;
+        public float Z;
+        public float W;
+
+        public Quaternion(float x, float y, float z, float w)
+        {
+                X = x;
+                Y = y;
+                Z = z;
+                W = w;
+        }
+
+        public static Quaternion Identity => new Quaternion(0, 0, 0, 1);
+
+        public static Quaternion FromAxisAngle(Vector3 axis, float angle)
+        {
+                Vector3 unit = axis.Normalize();
+                float sine = MathF.Sin(angle / 2);
+                return new Quaternion(unit.X * sine, unit.Y * sine, unit.Z * sine, MathF.Cos(angle / 2));
+        }
+
+        public static Quaternion FromHeading(float heading) => new Quaternion(0, 0, MathF.Sin(heading / 2), MathF.Cos(heading / 2));
+
+        public static Quaternion FromEuler(Vector3 rotation)
+        {
+                float sx = MathF.Sin(rotation.X / 2);
+                float cx = MathF.Cos(rotation.X / 2);
+                float sy = MathF.Sin(rotation.Y / 2);
+                float cy = MathF.Cos(rotation.Y / 2);
+                float sz = MathF.Sin(rotation.Z / 2);
+                float cz = MathF.Cos(rotation.Z / 2);
+                return new Quaternion(cz * sx * cy - sz * cx * sy, cz * cx * sy + sz * sx * cy, cz * sx * sy + sz * cx * cy, cz * cx * cy - sz * sx * sy);
+        }
+
+        public static Quaternion FromTo(Vector3 from, Vector3 to)
+        {
+                Vector3 a = from.Normalize();
+                Vector3 b = to.Normalize();
+                float cosine = a.Dot(b);
+                if (cosine < -0.999999f) {
+                        return FromAxisAngle(MathF.Abs(a.X) < 0.9f ? a.Cross(Vector3.Right) : a.Cross(Vector3.Forward), MathF.PI);
+                }
+                Vector3 axis = a.Cross(b);
+                return new Quaternion(axis.X, axis.Y, axis.Z, 1 + cosine).Normalize();
+        }
+
+        public static Quaternion LookAt(Vector3 direction) => LookAt(direction, Vector3.Up);
+
+        public static Quaternion LookAt(Vector3 direction, Vector3 upward)
+        {
+                Vector3 forward = direction.Normalize();
+                Vector3 right = forward.Cross(upward).Normalize();
+                if (right.LengthSquared() == 0) {
+                        return FromTo(Vector3.Forward, forward);
+                }
+                Vector3 above = right.Cross(forward);
+                float trace = right.X + forward.Y + above.Z;
+                if (trace > 0) {
+                        float s = 2 * MathF.Sqrt(trace + 1);
+                        return new Quaternion((forward.Z - above.Y) / s, (above.X - right.Z) / s, (right.Y - forward.X) / s, s / 4);
+                }
+                if (right.X > forward.Y && right.X > above.Z) {
+                        float s = 2 * MathF.Sqrt(1 + right.X - forward.Y - above.Z);
+                        return new Quaternion(s / 4, (forward.X + right.Y) / s, (above.X + right.Z) / s, (forward.Z - above.Y) / s);
+                }
+                if (forward.Y > above.Z) {
+                        float s = 2 * MathF.Sqrt(1 + forward.Y - right.X - above.Z);
+                        return new Quaternion((forward.X + right.Y) / s, s / 4, (above.Y + forward.Z) / s, (above.X - right.Z) / s);
+                }
+                float last = 2 * MathF.Sqrt(1 + above.Z - right.X - forward.Y);
+                return new Quaternion((above.X + right.Z) / last, (above.Y + forward.Z) / last, last / 4, (right.Y - forward.X) / last);
+        }
+
+        public Quaternion Mul(Quaternion b) => new Quaternion(W * b.X + X * b.W + Y * b.Z - Z * b.Y, W * b.Y - X * b.Z + Y * b.W + Z * b.X, W * b.Z + X * b.Y - Y * b.X + Z * b.W, W * b.W - X * b.X - Y * b.Y - Z * b.Z);
+
+        public Quaternion Conjugate() => new Quaternion(-X, -Y, -Z, W);
+
+        public float Dot(Quaternion b) => X * b.X + Y * b.Y + Z * b.Z + W * b.W;
+
+        public Quaternion Inverse()
+        {
+                float squared = Dot(this);
+                return new Quaternion(-X / squared, -Y / squared, -Z / squared, W / squared);
+        }
+
+        public float Length() => MathF.Sqrt(Dot(this));
+
+        public Quaternion Normalize()
+        {
+                float size = Length();
+                return size == 0 ? Identity : new Quaternion(X / size, Y / size, Z / size, W / size);
+        }
+
+        public Vector3 Rotate(Vector3 v)
+        {
+                float tx = 2 * (Y * v.Z - Z * v.Y);
+                float ty = 2 * (Z * v.X - X * v.Z);
+                float tz = 2 * (X * v.Y - Y * v.X);
+                return new Vector3(v.X + W * tx + (Y * tz - Z * ty), v.Y + W * ty + (Z * tx - X * tz), v.Z + W * tz + (X * ty - Y * tx));
+        }
+
+        public Vector3 Right() => new Vector3(1 - 2 * (Y * Y + Z * Z), 2 * (X * Y + W * Z), 2 * (X * Z - W * Y));
+
+        public Vector3 Forward() => new Vector3(2 * (X * Y - W * Z), 1 - 2 * (X * X + Z * Z), 2 * (Y * Z + W * X));
+
+        public Vector3 Up() => new Vector3(2 * (X * Z + W * Y), 2 * (Y * Z - W * X), 1 - 2 * (X * X + Y * Y));
+
+        public Vector3 ToEuler()
+        {
+                float pitch = MathF.Max(-1, MathF.Min(1, 2 * (Y * Z + W * X)));
+                if (MathF.Abs(pitch) > 0.999999f) {
+                        return new Vector3(MathF.Asin(pitch), 0, MathF.Atan2(2 * (X * Y + W * Z), 1 - 2 * (Y * Y + Z * Z)));
+                }
+                return new Vector3(MathF.Asin(pitch), MathF.Atan2(-2 * (X * Z - W * Y), 1 - 2 * (X * X + Y * Y)), MathF.Atan2(-2 * (X * Y - W * Z), 1 - 2 * (X * X + Z * Z)));
+        }
+
+        public Quaternion Slerp(Quaternion b, float t)
+        {
+                float cosine = Dot(b);
+                float side = cosine < 0 ? -1 : 1;
+                cosine *= side;
+                float mine = 1 - t;
+                float theirs = t;
+                if (cosine < 0.9995f) {
+                        float angle = MathF.Acos(cosine);
+                        float sine = MathF.Sin(angle);
+                        mine = MathF.Sin((1 - t) * angle) / sine;
+                        theirs = MathF.Sin(t * angle) / sine;
+                }
+                theirs *= side;
+                return new Quaternion(X * mine + b.X * theirs, Y * mine + b.Y * theirs, Z * mine + b.Z * theirs, W * mine + b.W * theirs).Normalize();
+        }
+
+        public bool Equals(Quaternion b, float tolerance = 1e-6f) => MathF.Abs(X - b.X) <= tolerance && MathF.Abs(Y - b.Y) <= tolerance && MathF.Abs(Z - b.Z) <= tolerance && MathF.Abs(W - b.W) <= tolerance;
+
+        public override string ToString() => Engine.Text(X) + " " + Engine.Text(Y) + " " + Engine.Text(Z) + " " + Engine.Text(W);
+}
+
+public static class EngineMath {
+        public static float Clamp(float value, float least, float most) => MathF.Min(MathF.Max(value, least), most);
+
+        public static float Lerp(float from, float to, float t) => from + (to - from) * t;
+
+        public static float ToRadians(float degrees) => degrees * MathF.PI / 180;
+
+        public static float ToDegrees(float radians) => radians * 180 / MathF.PI;
+
+        public static float WrapAngle(float angle)
+        {
+                float turned = angle % (2 * MathF.PI);
+                return turned > MathF.PI ? turned - 2 * MathF.PI : turned <= -MathF.PI ? turned + 2 * MathF.PI : turned;
+        }
+
+        public static float AngleDifference(float from, float to) => WrapAngle(to - from);
+
+        public static float MoveTowards(float from, float to, float step) => MathF.Abs(to - from) <= step ? to : from + MathF.Sign(to - from) * step;
+
+        public static Vector3 ToWorld(Vector3 position, Quaternion rotation, Vector3 offset) => position.Add(rotation.Rotate(offset));
+
+        public static Vector3 ToWorld(Vector3 position, float heading, Vector3 offset) => ToWorld(position, Quaternion.FromHeading(heading), offset);
+
+        public static Vector3 ToLocal(Vector3 position, Quaternion rotation, Vector3 point) => rotation.Conjugate().Rotate(point.Sub(position));
+
+        public static Vector3 ToLocal(Vector3 position, float heading, Vector3 point) => ToLocal(position, Quaternion.FromHeading(heading), point);
 }
 
 public sealed class Result {
@@ -120,6 +396,11 @@ public unsafe struct NativeCall {
         public void Put(int value)
         {
                 args[count++] = (uint)value;
+        }
+
+        public void Put(ulong value)
+        {
+                args[count++] = value;
         }
 
         public void Put(bool value)

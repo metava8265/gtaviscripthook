@@ -92,8 +92,7 @@ $source = (Resolve-Path -LiteralPath $args[0]).Path
 $output = [System.IO.Path]::ChangeExtension($source, ".wasm")
 
 $natives = Join-Path $root "ext\natives"
-$newest = @("natives.json", "hashes-1.0.2.1.txt") | ForEach-Object { (Get-Item -LiteralPath (Join-Path $natives $_)).LastWriteTimeUtc }
-$newest = @($newest + (Get-Item -LiteralPath (Join-Path $PSScriptRoot "natives.ps1")).LastWriteTimeUtc | Sort-Object)[-1]
+$newest = @(@("natives.json", "..\..\tools\natives.ps1") | ForEach-Object { (Get-Item -LiteralPath (Join-Path $natives $_)).LastWriteTimeUtc } | Sort-Object)[-1]
 $current = @("natives.h", "natives.blood", "natives.cs") | Where-Object { (Test-Path -LiteralPath (Join-Path $natives $_)) -and (Get-Item -LiteralPath (Join-Path $natives $_)).LastWriteTimeUtc -ge $newest }
 if (@($current).Count -ne 3) {
         & (Join-Path $PSScriptRoot "natives.ps1")

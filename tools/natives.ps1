@@ -2,14 +2,14 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $natives = Join-Path $root "ext\natives"
 
-$cppTypes = @{ "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3"; "const char*" = "const char *"; "Any*" = "Any *"; "Any&" = "Any *"; "int*" = "int *"; "float*" = "float *"; "BOOL*" = "bool *"; "Vector3*" = "Vector3 *"; "Entity*" = "Entity *" }
+$cppTypes = @{ "Any" = "Any"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3"; "const char*" = "const char *"; "Any*" = "Any *"; "Any&" = "Any *"; "int*" = "int *"; "float*" = "float *"; "BOOL*" = "bool *"; "Vector3*" = "Vector3 *"; "Entity*" = "Entity *" }
 $cppResults = @{ "void" = "void"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3" }
 $cppTakes = @{ "void" = "none"; "int" = "integer"; "BOOL" = "boolean"; "float" = "number"; "Entity" = "entity"; "Vector3" = "vector" }
-$bloodTypes = @{ "int" = "i32"; "BOOL" = "bool"; "float" = "f32"; "Entity" = "engine.Entity"; "Vector3" = "engine.Vector3"; "const char*" = "str"; "Any*" = "u64"; "Any&" = "u64"; "int*" = "i32"; "float*" = "f32"; "BOOL*" = "bool"; "Vector3*" = "engine.Vector3"; "Entity*" = "engine.Entity" }
+$bloodTypes = @{ "Any" = "u64"; "int" = "i32"; "BOOL" = "bool"; "float" = "f32"; "Entity" = "engine.Entity"; "Vector3" = "engine.Vector3"; "const char*" = "str"; "Any*" = "u64"; "Any&" = "u64"; "int*" = "i32"; "float*" = "f32"; "BOOL*" = "bool"; "Vector3*" = "engine.Vector3"; "Entity*" = "engine.Entity" }
 $bloodResults = @{ "void" = $null; "int" = "i32"; "BOOL" = "bool"; "float" = "f32"; "Entity" = "engine.Entity"; "Vector3" = "engine.Vector3" }
-$bloodPuts = @{ "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "entity"; "Vector3" = "vector" }
+$bloodPuts = @{ "Any" = "any"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "entity"; "Vector3" = "vector" }
 $bloodTakes = @{ "int" = "integer"; "BOOL" = "boolean"; "float" = "number"; "Entity" = "entity"; "Vector3" = "vector" }
-$csTypes = @{ "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3"; "const char*" = "string"; "Any*" = "ref Any"; "Any&" = "ref Any"; "int*" = "ref int"; "float*" = "ref float"; "BOOL*" = "ref bool"; "Vector3*" = "ref Vector3"; "Entity*" = "ref Entity" }
+$csTypes = @{ "Any" = "Any"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3"; "const char*" = "string"; "Any*" = "ref Any"; "Any&" = "ref Any"; "int*" = "ref int"; "float*" = "ref float"; "BOOL*" = "ref bool"; "Vector3*" = "ref Vector3"; "Entity*" = "ref Entity" }
 $csResults = @{ "void" = "void"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3" }
 $csRuns = @{ "void" = "Run"; "int" = "RunInt"; "BOOL" = "RunBool"; "float" = "RunFloat"; "Entity" = "RunEntity"; "Vector3" = "RunVector" }
 $csTakes = @{ "any" = "TookAny"; "int" = "TookInt"; "float" = "TookFloat"; "bool" = "TookBool"; "vector" = "TookVector"; "entity" = "TookEntity" }
@@ -33,24 +33,16 @@ function Unique($names, $keywords) {
 }
 
 $database = [System.IO.File]::ReadAllText((Join-Path $natives "natives.json")) | ConvertFrom-Json
-$known = @{}
-foreach ($space in $database.PSObject.Properties) {
-        foreach ($entry in $space.Value.PSObject.Properties) {
-                $known[[Convert]::ToUInt64($entry.Name.Substring(2), 16)] = @($space.Name, $entry.Value)
-        }
-}
 $rows = New-Object System.Collections.Generic.List[object]
-foreach ($line in [System.IO.File]::ReadAllText((Join-Path $natives "hashes-1.0.2.1.txt")).Split("`n")) {
-        if (-not $line) {
-                continue
+foreach ($space in $database.PSObject.Properties) {
+        foreach ($native in $space.Value.PSObject.Properties) {
+                $entry = $native.Value
+                if ($null -eq $entry.return_type -or $null -eq $entry.params) {
+                        continue
+                }
+                $params = @($entry.params | ForEach-Object { ,@($_.type, $_.name) })
+                $rows.Add([pscustomobject]@{ Space = $space.Name; Name = $entry.name; Hash = [Convert]::ToUInt64($native.Name.Substring(2), 16); Result = $entry.return_type; Params = $params; Index = $rows.Count })
         }
-        $hash = [Convert]::ToUInt64($line.Split(" ")[0].Substring(2), 16)
-        $space, $entry = $known[$hash]
-        if ($null -eq $entry.return -or $null -eq $entry.params) {
-                continue
-        }
-        $params = @($entry.params | ForEach-Object { ,@($_.type, $_.name) })
-        $rows.Add([pscustomobject]@{ Space = $space; Name = $entry.name; Hash = $hash; Result = $entry.return; Params = $params; Index = $rows.Count })
 }
 $rows.Sort([System.Comparison[object]] {
         param($a, $b)
@@ -206,9 +198,29 @@ if ($null -ne $space) {
         $cs.AddRange([string[]]@("}", ""))
 }
 
+$layout = New-Object System.Collections.Generic.List[string]
+$layout.AddRange([string[]]@("static const struct { u64 hash; u32 cells; u32 pointers; u32 objects; } module_layouts[] = {"))
+foreach ($row in ($rows | Sort-Object Hash)) {
+        $cell = 0
+        $pointers = 0
+        $objects = 0
+        foreach ($param in $row.Params) {
+                if ($param[0].EndsWith("*") -or $param[0].EndsWith("&")) {
+                        $pointers = $pointers -bor (1 -shl $cell)
+                }
+                if ($param[0] -eq "Any") {
+                        $objects = $objects -bor (1 -shl $cell)
+                }
+                $cell += if ($param[0] -eq "Entity" -or $param[0] -eq "Vector3") { 2 } else { 1 }
+        }
+        $layout.Add(("        {{ 0x{0:X16}ull, {1}, 0x{2:X}u, 0x{3:X}u }}," -f $row.Hash, $cell, $pointers, $objects))
+}
+$layout.AddRange([string[]]@("};", ""))
+
 $encoding = New-Object System.Text.UTF8Encoding $false
 [System.IO.File]::WriteAllText((Join-Path $natives "natives.h"), ($cpp -join "`n"), $encoding)
 [System.IO.File]::WriteAllText((Join-Path $natives "natives.blood"), (($blood -join "`n").TrimEnd("`n") + "`n"), $encoding)
 [System.IO.File]::WriteAllText((Join-Path $natives "natives.cs"), ($cs -join "`n"), $encoding)
+[System.IO.File]::WriteAllText((Join-Path $natives "natives_layout.h"), ($layout -join "`n"), $encoding)
 Write-Host ("{0} natives written to ext\natives\natives.h, natives.blood and natives.cs" -f $rows.Count)
 exit 0

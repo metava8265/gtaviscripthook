@@ -22,7 +22,7 @@ const size_t client_notice_face_size = 0;
 #endif
 static wchar_t client_module[520];
 static const wchar_t *client_proxy;
-static Resource client_resources[256];
+static Resource *client_resources[256];
 static size_t client_count;
 static char client_order[4096];
 static char client_disable[4096];
@@ -184,8 +184,8 @@ static int client_ini_listed(const char *list, const char *wanted)
 
 static int client_compare(const void *left, const void *right)
 {
-        const Resource *a = left;
-        const Resource *b = right;
+        const Resource *a = *(Resource *const *)left;
+        const Resource *b = *(Resource *const *)right;
         int a_at = client_ini_listed(client_order, a->folder);
         int b_at = client_ini_listed(client_order, b->folder);
         if (a_at != b_at) {
@@ -212,8 +212,14 @@ static bool client_read_resource(Resource *resource, const wchar_t *resources, c
         }
         client_ini_find(text, "resource", "entry", resource->entry, sizeof resource->entry);
         char memory[16] = "";
+        char trusted[16] = "";
         client_ini_find(text, "resource", "memory", memory, sizeof memory);
+        client_ini_find(text, "resource", "trusted", trusted, sizeof trusted);
         free(text);
+        resource->trusted = _stricmp(trusted, "true") == 0;
+        if (resource->trusted) {
+                client_log(LOG_WARN, "%s is trusted in its resource.ini, so its native calls are not checked", resource->folder);
+        }
         resource->memory_limit = memory[0] ? (u32)strtoul(memory, NULL, 10) : 64;
         if (resource->memory_limit == 0 || resource->memory_limit > 4096) {
                 client_log(LOG_WARN, "%s's resource.ini asks for memory = %s MB, but it takes 1 to 4096, so 64 is used", resource->folder, memory);
@@ -242,6 +248,17 @@ static u64 client_stamp(const Resource *resource)
         return stamp;
 }
 
+static Resource *client_slot(void)
+{
+        if (client_count == sizeof client_resources / sizeof *client_resources) {
+                return NULL;
+        }
+        if (!client_resources[client_count]) {
+                client_resources[client_count] = calloc(1, sizeof **client_resources);
+        }
+        return client_resources[client_count];
+}
+
 static void client_restart(const char *name)
 {
         wchar_t resources[520];
@@ -253,19 +270,31 @@ static void client_restart(const char *name)
         }
         Resource *resource = client_resource(name, strlen(name));
         bool known = resource != NULL;
-        if (!known && client_count == sizeof client_resources / sizeof *client_resources) {
+        wchar_t ini[600];
+        _snwprintf(ini, sizeof ini / sizeof *ini, L"%ls\\%ls\\resource.ini", resources, folder);
+        bool gone = GetFileAttributesW(ini) == INVALID_FILE_ATTRIBUTES;
+        if (!known && !(resource = client_slot())) {
                 client_log(LOG_WARN, "%s can't be started: %zu resources are already loaded", name, client_count);
                 return;
         }
         if (known) {
                 module_free(resource);
-        } else {
-                resource = &client_resources[client_count];
         }
-        if (!client_read_resource(resource, resources, folder)) {
+        if ((known && gone) || !client_read_resource(resource, resources, folder)) {
                 if (known) {
-                        memmove(resource, resource + 1, (size_t)(&client_resources[client_count] - (resource + 1)) * sizeof *resource);
-                        client_count--;
+                        size_t at = 0;
+                        while (client_resources[at] != resource) {
+                                at++;
+                        }
+                        if (client_count < sizeof client_resources / sizeof *client_resources) {
+                                free(client_resources[client_count]);
+                                client_resources[client_count] = NULL;
+                        }
+                        memmove(&client_resources[at], &client_resources[at + 1], (client_count - at - 1) * sizeof *client_resources);
+                        client_resources[--client_count] = resource;
+                        if (gone) {
+                                client_log(LOG_INFO, "%s is gone from the resources folder, so it is stopped", name);
+                        }
                 }
                 return;
         }
@@ -283,8 +312,8 @@ static void client_restart(const char *name)
 Resource *client_resource(const char *name, size_t size)
 {
         for (size_t i = 0; i < client_count; i++) {
-                if (strlen(client_resources[i].folder) == size && _strnicmp(client_resources[i].folder, name, size) == 0) {
-                        return &client_resources[i];
+                if (strlen(client_resources[i]->folder) == size && _strnicmp(client_resources[i]->folder, name, size) == 0) {
+                        return client_resources[i];
                 }
         }
         return NULL;
@@ -514,12 +543,12 @@ void client_tick(void *context)
                         }
                         while (search != INVALID_HANDLE_VALUE) {
                                 bool folder = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && found.cFileName[0] != L'.';
-                                if (folder && client_count == sizeof client_resources / sizeof *client_resources) {
+                                Resource *resource = folder ? client_slot() : NULL;
+                                if (folder && !resource) {
                                         client_log(LOG_WARN, "The resources folder has more than %zu resources, so the rest are not loaded", sizeof client_resources / sizeof *client_resources);
                                         FindClose(search);
                                         break;
                                 }
-                                Resource *resource = &client_resources[client_count];
                                 if (folder && client_read_resource(resource, resources, found.cFileName)) {
                                         if (client_ini_listed(client_disable, resource->folder) >= 0) {
                                                 client_log(LOG_INFO, "%s is disabled in resources.ini, so it is not loaded", resource->folder);
@@ -532,13 +561,13 @@ void client_tick(void *context)
                                         search = INVALID_HANDLE_VALUE;
                                 }
                         }
-                        qsort(client_resources, client_count, sizeof client_resources[0], client_compare);
+                        qsort(client_resources, client_count, sizeof *client_resources, client_compare);
                         const char *list = client_order;
                         char wanted[128];
                         while (client_ini_next(&list, wanted, sizeof wanted)) {
                                 bool present = false;
                                 for (size_t i = 0; i < client_count && !present; i++) {
-                                        present = _stricmp(client_resources[i].folder, wanted) == 0;
+                                        present = _stricmp(client_resources[i]->folder, wanted) == 0;
                                 }
                                 if (!present && client_ini_listed(client_disable, wanted) < 0) {
                                         client_log(LOG_WARN, "resources.ini puts %s in the load order, but the resources folder has no folder of that name", wanted);
@@ -546,13 +575,13 @@ void client_tick(void *context)
                         }
                         size_t loaded = 0;
                         for (size_t i = 0; i < client_count; i++) {
-                                loaded += module_load(&client_resources[i]);
+                                loaded += module_load(client_resources[i]);
                         }
                         client_log(LOG_INFO, "%zu of %zu resources loaded", loaded, client_count);
                         for (size_t i = 0; i < client_count; i++) {
-                                module_start(&client_resources[i]);
-                                client_resources[i].stamp = client_stamp(&client_resources[i]);
-                                client_resources[i].seen = client_resources[i].stamp;
+                                module_start(client_resources[i]);
+                                client_resources[i]->stamp = client_stamp(client_resources[i]);
+                                client_resources[i]->seen = client_resources[i]->stamp;
                         }
                 }
                 if (GetTickCount64() - client_watched_at >= 1000) {
@@ -560,10 +589,12 @@ void client_tick(void *context)
                         char changed[24][128];
                         size_t count = 0;
                         for (size_t i = 0; i < client_count && count < 24; i++) {
-                                Resource *resource = &client_resources[i];
+                                Resource *resource = client_resources[i];
                                 u64 stamp = client_stamp(resource);
                                 if (stamp != resource->stamp && stamp == resource->seen) {
-                                        client_log(LOG_INFO, "%s changed on disk, so it is restarted", resource->folder);
+                                        if (stamp) {
+                                                client_log(LOG_INFO, "%s changed on disk, so it is restarted", resource->folder);
+                                        }
                                         snprintf(changed[count++], sizeof *changed, "%s", resource->folder);
                                 }
                                 resource->seen = stamp;
@@ -632,8 +663,8 @@ void client_tick(void *context)
                 module_events_next_frame();
                 s64 now = (s64)GetTickCount64();
                 for (size_t i = 0; i < client_count; i++) {
-                        client_resources[i].event_at = 0;
-                        module_tick(&client_resources[i], now);
+                        client_resources[i]->event_at = 0;
+                        module_tick(client_resources[i], now);
                 }
         }
         ReleaseSRWLockExclusive(&client_tick_lock);
@@ -753,6 +784,8 @@ static DWORD WINAPI client_watch(void *unused)
                                         functions[0] = (RUNTIME_FUNCTION){ .BeginAddress = 0x10, .EndAddress = 0x10 + sizeof stub, .UnwindData = 0x120 };
                                         functions[1] = (RUNTIME_FUNCTION){ .BeginAddress = 0x40, .EndAddress = 0x40 + sizeof CLIENT_SHAPE, .UnwindData = 0x130 };
                                         RtlAddFunctionTable(functions, 2, (DWORD64)(uintptr_t)page);
+                                        DWORD old = 0;
+                                        VirtualProtect(page, 0x1000, PAGE_EXECUTE_READ, &old);
                                         FlushInstructionCache(GetCurrentProcess(), page, 0x1000);
                                         natives_redirect(0x6471F11FF69D8A77ull, (uintptr_t)copy);
                                         s32 call = (s32)to_page;
@@ -798,6 +831,8 @@ static DWORD WINAPI client_watch(void *unused)
                                                         RUNTIME_FUNCTION *functions = (RUNTIME_FUNCTION *)(timer_page + 0xA0);
                                                         functions[0] = (RUNTIME_FUNCTION){ .BeginAddress = 0, .EndAddress = sizeof enter, .UnwindData = 0x80 };
                                                         RtlAddFunctionTable(functions, 1, (DWORD64)(uintptr_t)timer_page);
+                                                        DWORD old = 0;
+                                                        VirtualProtect(timer_page, 0x1000, PAGE_EXECUTE_READ, &old);
                                                         FlushInstructionCache(GetCurrentProcess(), timer_page, 0x1000);
                                                         natives_redirect(0x582C0998B0981713ull, (uintptr_t)(timer_page + sizeof enter));
                                                         u64 patched;

@@ -721,12 +721,331 @@ pub fn Entity.exists(e: Entity) -> bool {
         e.low != 0 || e.high != 0
 }
 
+@derive(Copy) pub struct Vector2 { pub x: f32 = 0.0, pub y: f32 = 0.0 }
+
+@derive(Copy) pub struct Quaternion { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0, pub w: f32 = 1.0 }
+
+priv fn turned_heading(x: f32, y: f32) -> f32 {
+        let angle = (-x).atan2(y)
+        if angle < 0.0 { angle + 6.2831853 } else { angle }
+}
+
+pub fn Vector2.from_heading(heading: f32) -> Vector2 {
+        Vector2 { x: -heading.sin(), y: heading.cos() }
+}
+
+pub fn Vector2.add(a: Vector2, b: Vector2) -> Vector2 {
+        Vector2 { x: a.x + b.x, y: a.y + b.y }
+}
+
+pub fn Vector2.sub(a: Vector2, b: Vector2) -> Vector2 {
+        Vector2 { x: a.x - b.x, y: a.y - b.y }
+}
+
+pub fn Vector2.scale(a: Vector2, by: f32) -> Vector2 {
+        Vector2 { x: a.x * by, y: a.y * by }
+}
+
+pub fn Vector2.neg(a: Vector2) -> Vector2 {
+        Vector2 { x: -a.x, y: -a.y }
+}
+
+pub fn Vector2.dot(a: Vector2, b: Vector2) -> f32 {
+        a.x * b.x + a.y * b.y
+}
+
+pub fn Vector2.length_squared(a: Vector2) -> f32 {
+        a.x * a.x + a.y * a.y
+}
+
+pub fn Vector2.length(a: Vector2) -> f32 {
+        a.length_squared().sqrt()
+}
+
+pub fn Vector2.distance(a: Vector2, b: Vector2) -> f32 {
+        a.sub(b).length()
+}
+
+pub fn Vector2.normalize(a: Vector2) -> Vector2 {
+        let size = a.length()
+        if size > 0.0 { a.scale(1.0 / size) } else { Vector2 {} }
+}
+
+pub fn Vector2.lerp(a: Vector2, b: Vector2, t: f32) -> Vector2 {
+        Vector2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}
+
+pub fn Vector2.equals(a: Vector2, b: Vector2, tolerance: f32) -> bool {
+        (a.x - b.x).abs() <= tolerance && (a.y - b.y).abs() <= tolerance
+}
+
+pub fn Vector2.heading(a: Vector2) -> f32 {
+        turned_heading(a.x, a.y)
+}
+
+pub fn Vector3.right() -> Vector3 {
+        Vector3 { x: 1.0, y: 0.0, z: 0.0 }
+}
+
+pub fn Vector3.forward() -> Vector3 {
+        Vector3 { x: 0.0, y: 1.0, z: 0.0 }
+}
+
+pub fn Vector3.up() -> Vector3 {
+        Vector3 { x: 0.0, y: 0.0, z: 1.0 }
+}
+
+pub fn Vector3.from_heading(heading: f32, pitch: f32) -> Vector3 {
+        let flat = pitch.cos()
+        Vector3 { x: -heading.sin() * flat, y: heading.cos() * flat, z: pitch.sin() }
+}
+
+pub fn Vector3.add(a: Vector3, b: Vector3) -> Vector3 {
+        Vector3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+pub fn Vector3.sub(a: Vector3, b: Vector3) -> Vector3 {
+        Vector3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+pub fn Vector3.scale(a: Vector3, by: f32) -> Vector3 {
+        Vector3 { x: a.x * by, y: a.y * by, z: a.z * by }
+}
+
+pub fn Vector3.neg(a: Vector3) -> Vector3 {
+        Vector3 { x: -a.x, y: -a.y, z: -a.z }
+}
+
+pub fn Vector3.dot(a: Vector3, b: Vector3) -> f32 {
+        a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+pub fn Vector3.cross(a: Vector3, b: Vector3) -> Vector3 {
+        Vector3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+
+pub fn Vector3.length_squared(a: Vector3) -> f32 {
+        a.x * a.x + a.y * a.y + a.z * a.z
+}
+
+pub fn Vector3.length(a: Vector3) -> f32 {
+        a.length_squared().sqrt()
+}
+
+pub fn Vector3.distance_squared(a: Vector3, b: Vector3) -> f32 {
+        a.sub(b).length_squared()
+}
+
+pub fn Vector3.distance(a: Vector3, b: Vector3) -> f32 {
+        a.distance_squared(b).sqrt()
+}
+
+pub fn Vector3.distance_2d(a: Vector3, b: Vector3) -> f32 {
+        ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).sqrt()
+}
+
+pub fn Vector3.normalize(a: Vector3) -> Vector3 {
+        let size = a.length()
+        if size > 0.0 { a.scale(1.0 / size) } else { Vector3 {} }
+}
+
+pub fn Vector3.lerp(a: Vector3, b: Vector3, t: f32) -> Vector3 {
+        Vector3 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }
+}
+
+pub fn Vector3.equals(a: Vector3, b: Vector3, tolerance: f32) -> bool {
+        (a.x - b.x).abs() <= tolerance && (a.y - b.y).abs() <= tolerance && (a.z - b.z).abs() <= tolerance
+}
+
+pub fn Vector3.angle_to(a: Vector3, b: Vector3) -> f32 {
+        let lengths = (a.length_squared() * b.length_squared()).sqrt()
+        if lengths > 0.0 { std.num.min(1.0, std.num.max(-1.0, a.dot(b) / lengths)).acos() } else { 0.0 }
+}
+
+pub fn Vector3.heading(a: Vector3) -> f32 {
+        turned_heading(a.x, a.y)
+}
+
+pub fn Quaternion.identity() -> Quaternion {
+        Quaternion {}
+}
+
+pub fn Quaternion.from_axis_angle(axis: Vector3, angle: f32) -> Quaternion {
+        let unit = axis.normalize()
+        let sine = (angle / 2.0).sin()
+        Quaternion { x: unit.x * sine, y: unit.y * sine, z: unit.z * sine, w: (angle / 2.0).cos() }
+}
+
+pub fn Quaternion.from_heading(heading: f32) -> Quaternion {
+        Quaternion { x: 0.0, y: 0.0, z: (heading / 2.0).sin(), w: (heading / 2.0).cos() }
+}
+
+pub fn Quaternion.from_euler(rotation: Vector3) -> Quaternion {
+        let sx = (rotation.x / 2.0).sin()
+        let cx = (rotation.x / 2.0).cos()
+        let sy = (rotation.y / 2.0).sin()
+        let cy = (rotation.y / 2.0).cos()
+        let sz = (rotation.z / 2.0).sin()
+        let cz = (rotation.z / 2.0).cos()
+        Quaternion { x: cz * sx * cy - sz * cx * sy, y: cz * cx * sy + sz * sx * cy, z: cz * sx * sy + sz * cx * cy, w: cz * cx * cy - sz * sx * sy }
+}
+
+pub fn Quaternion.from_to(from: Vector3, to: Vector3) -> Quaternion {
+        let a = from.normalize()
+        let b = to.normalize()
+        let cosine = a.dot(b)
+        if cosine < -0.999999 {
+                let across = if a.x.abs() < 0.9 { a.cross(Vector3.right()) } else { a.cross(Vector3.forward()) }
+                return Quaternion.from_axis_angle(across, 3.14159265)
+        }
+        let axis = a.cross(b)
+        Quaternion { x: axis.x, y: axis.y, z: axis.z, w: 1.0 + cosine }.normalize()
+}
+
+pub fn Quaternion.look_at(direction: Vector3, upward: Vector3) -> Quaternion {
+        let forward = direction.normalize()
+        let right = forward.cross(upward).normalize()
+        if right.length_squared() == 0.0 {
+                return Quaternion.from_to(Vector3.forward(), forward)
+        }
+        let above = right.cross(forward)
+        let trace = right.x + forward.y + above.z
+        if trace > 0.0 {
+                let s = 2.0 * (trace + 1.0).sqrt()
+                return Quaternion { x: (forward.z - above.y) / s, y: (above.x - right.z) / s, z: (right.y - forward.x) / s, w: s / 4.0 }
+        }
+        if right.x > forward.y && right.x > above.z {
+                let s = 2.0 * (1.0 + right.x - forward.y - above.z).sqrt()
+                return Quaternion { x: s / 4.0, y: (forward.x + right.y) / s, z: (above.x + right.z) / s, w: (forward.z - above.y) / s }
+        }
+        if forward.y > above.z {
+                let s = 2.0 * (1.0 + forward.y - right.x - above.z).sqrt()
+                return Quaternion { x: (forward.x + right.y) / s, y: s / 4.0, z: (above.y + forward.z) / s, w: (above.x - right.z) / s }
+        }
+        let s = 2.0 * (1.0 + above.z - right.x - forward.y).sqrt()
+        Quaternion { x: (above.x + right.z) / s, y: (above.y + forward.z) / s, z: s / 4.0, w: (right.y - forward.x) / s }
+}
+
+pub fn Quaternion.mul(a: Quaternion, b: Quaternion) -> Quaternion {
+        Quaternion { x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z }
+}
+
+pub fn Quaternion.conjugate(a: Quaternion) -> Quaternion {
+        Quaternion { x: -a.x, y: -a.y, z: -a.z, w: a.w }
+}
+
+pub fn Quaternion.dot(a: Quaternion, b: Quaternion) -> f32 {
+        a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+}
+
+pub fn Quaternion.inverse(a: Quaternion) -> Quaternion {
+        let squared = a.dot(a)
+        Quaternion { x: -a.x / squared, y: -a.y / squared, z: -a.z / squared, w: a.w / squared }
+}
+
+pub fn Quaternion.length(a: Quaternion) -> f32 {
+        a.dot(a).sqrt()
+}
+
+pub fn Quaternion.normalize(a: Quaternion) -> Quaternion {
+        let size = a.length()
+        if size == 0.0 { Quaternion {} } else { Quaternion { x: a.x / size, y: a.y / size, z: a.z / size, w: a.w / size } }
+}
+
+pub fn Quaternion.rotate(q: Quaternion, v: Vector3) -> Vector3 {
+        let tx = 2.0 * (q.y * v.z - q.z * v.y)
+        let ty = 2.0 * (q.z * v.x - q.x * v.z)
+        let tz = 2.0 * (q.x * v.y - q.y * v.x)
+        Vector3 { x: v.x + q.w * tx + (q.y * tz - q.z * ty), y: v.y + q.w * ty + (q.z * tx - q.x * tz), z: v.z + q.w * tz + (q.x * ty - q.y * tx) }
+}
+
+pub fn Quaternion.right(q: Quaternion) -> Vector3 {
+        Vector3 { x: 1.0 - 2.0 * (q.y * q.y + q.z * q.z), y: 2.0 * (q.x * q.y + q.w * q.z), z: 2.0 * (q.x * q.z - q.w * q.y) }
+}
+
+pub fn Quaternion.forward(q: Quaternion) -> Vector3 {
+        Vector3 { x: 2.0 * (q.x * q.y - q.w * q.z), y: 1.0 - 2.0 * (q.x * q.x + q.z * q.z), z: 2.0 * (q.y * q.z + q.w * q.x) }
+}
+
+pub fn Quaternion.up(q: Quaternion) -> Vector3 {
+        Vector3 { x: 2.0 * (q.x * q.z + q.w * q.y), y: 2.0 * (q.y * q.z - q.w * q.x), z: 1.0 - 2.0 * (q.x * q.x + q.y * q.y) }
+}
+
+pub fn Quaternion.to_euler(q: Quaternion) -> Vector3 {
+        let pitch = std.num.max(-1.0, std.num.min(1.0, 2.0 * (q.y * q.z + q.w * q.x)))
+        if pitch.abs() > 0.999999 {
+                return Vector3 { x: pitch.asin(), y: 0.0, z: (2.0 * (q.x * q.y + q.w * q.z)).atan2(1.0 - 2.0 * (q.y * q.y + q.z * q.z)) }
+        }
+        Vector3 { x: pitch.asin(), y: (-2.0 * (q.x * q.z - q.w * q.y)).atan2(1.0 - 2.0 * (q.x * q.x + q.y * q.y)), z: (-2.0 * (q.x * q.y - q.w * q.z)).atan2(1.0 - 2.0 * (q.x * q.x + q.z * q.z)) }
+}
+
+pub fn Quaternion.slerp(a: Quaternion, b: Quaternion, t: f32) -> Quaternion {
+        let cosine = a.dot(b)
+        let side: f32 = if cosine < 0.0 { -1.0 } else { 1.0 }
+        cosine = cosine * side
+        let mine = 1.0 - t
+        let theirs = t
+        if cosine < 0.9995 {
+                let angle = cosine.acos()
+                let sine = angle.sin()
+                mine = ((1.0 - t) * angle).sin() / sine
+                theirs = (t * angle).sin() / sine
+        }
+        theirs = theirs * side
+        Quaternion { x: a.x * mine + b.x * theirs, y: a.y * mine + b.y * theirs, z: a.z * mine + b.z * theirs, w: a.w * mine + b.w * theirs }.normalize()
+}
+
+pub fn Quaternion.equals(a: Quaternion, b: Quaternion, tolerance: f32) -> bool {
+        (a.x - b.x).abs() <= tolerance && (a.y - b.y).abs() <= tolerance && (a.z - b.z).abs() <= tolerance && (a.w - b.w).abs() <= tolerance
+}
+
+pub fn clamp(value: f32, least: f32, most: f32) -> f32 {
+        std.num.min(std.num.max(value, least), most)
+}
+
+pub fn lerp(from: f32, to: f32, t: f32) -> f32 {
+        from + (to - from) * t
+}
+
+pub fn to_radians(degrees: f32) -> f32 {
+        degrees * 3.14159265 / 180.0
+}
+
+pub fn to_degrees(radians: f32) -> f32 {
+        radians * 180.0 / 3.14159265
+}
+
+pub fn wrap_angle(angle: f32) -> f32 {
+        let turned = angle % 6.2831853
+        if turned > 3.14159265 { turned - 6.2831853 } else if turned <= -3.14159265 { turned + 6.2831853 } else { turned }
+}
+
+pub fn angle_difference(from: f32, to: f32) -> f32 {
+        wrap_angle(to - from)
+}
+
+pub fn move_towards(from: f32, to: f32, step: f32) -> f32 {
+        if (to - from).abs() <= step { to } else if to > from { from + step } else { from - step }
+}
+
+pub fn to_world(position: Vector3, rotation: Quaternion, offset: Vector3) -> Vector3 {
+        position.add(rotation.rotate(offset))
+}
+
+pub fn to_local(position: Vector3, rotation: Quaternion, point: Vector3) -> Vector3 {
+        rotation.conjugate().rotate(point.sub(position))
+}
+
 pub fn Call.new() -> Call {
         Call {}
 }
 
 pub fn Call.put_int(mut c: Call, v: i32) {
         c.args.push(v.to_u32().to_u64())
+}
+
+pub fn Call.put_any(mut c: Call, v: u64) {
+        c.args.push(v)
 }
 
 pub fn Call.put_bool(mut c: Call, v: bool) {

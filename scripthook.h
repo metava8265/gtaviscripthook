@@ -47,10 +47,338 @@ struct Entity {
         bool operator==(const Entity &other) const = default;
 };
 
+struct Vector2 {
+        float x = 0.0f;
+        float y = 0.0f;
+
+        static Vector2 fromHeading(float heading)
+        {
+                return { -std::sin(heading), std::cos(heading) };
+        }
+
+        Vector2 add(const Vector2 &b) const
+        {
+                return { x + b.x, y + b.y };
+        }
+
+        Vector2 sub(const Vector2 &b) const
+        {
+                return { x - b.x, y - b.y };
+        }
+
+        Vector2 scale(float by) const
+        {
+                return { x * by, y * by };
+        }
+
+        Vector2 neg() const
+        {
+                return { -x, -y };
+        }
+
+        float dot(const Vector2 &b) const
+        {
+                return x * b.x + y * b.y;
+        }
+
+        float lengthSquared() const
+        {
+                return x * x + y * y;
+        }
+
+        float length() const
+        {
+                return std::sqrt(lengthSquared());
+        }
+
+        float distance(const Vector2 &b) const
+        {
+                return sub(b).length();
+        }
+
+        Vector2 normalize() const
+        {
+                float size = length();
+                return size > 0.0f ? scale(1.0f / size) : Vector2{};
+        }
+
+        Vector2 lerp(const Vector2 &b, float t) const
+        {
+                return { x + (b.x - x) * t, y + (b.y - y) * t };
+        }
+
+        bool equals(const Vector2 &b, float tolerance = 1e-6f) const
+        {
+                return std::fabs(x - b.x) <= tolerance && std::fabs(y - b.y) <= tolerance;
+        }
+
+        float heading() const
+        {
+                float angle = std::atan2(-x, y);
+                return angle < 0.0f ? angle + 6.2831853f : angle;
+        }
+};
+
 struct Vector3 {
         float x = 0.0f;
         float y = 0.0f;
         float z = 0.0f;
+
+        static Vector3 right()
+        {
+                return { 1.0f, 0.0f, 0.0f };
+        }
+
+        static Vector3 forward()
+        {
+                return { 0.0f, 1.0f, 0.0f };
+        }
+
+        static Vector3 up()
+        {
+                return { 0.0f, 0.0f, 1.0f };
+        }
+
+        static Vector3 fromHeading(float heading, float pitch = 0.0f)
+        {
+                float flat = std::cos(pitch);
+                return { -std::sin(heading) * flat, std::cos(heading) * flat, std::sin(pitch) };
+        }
+
+        Vector3 add(const Vector3 &b) const
+        {
+                return { x + b.x, y + b.y, z + b.z };
+        }
+
+        Vector3 sub(const Vector3 &b) const
+        {
+                return { x - b.x, y - b.y, z - b.z };
+        }
+
+        Vector3 scale(float by) const
+        {
+                return { x * by, y * by, z * by };
+        }
+
+        Vector3 neg() const
+        {
+                return { -x, -y, -z };
+        }
+
+        float dot(const Vector3 &b) const
+        {
+                return x * b.x + y * b.y + z * b.z;
+        }
+
+        Vector3 cross(const Vector3 &b) const
+        {
+                return { y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x };
+        }
+
+        float lengthSquared() const
+        {
+                return x * x + y * y + z * z;
+        }
+
+        float length() const
+        {
+                return std::sqrt(lengthSquared());
+        }
+
+        float distanceSquared(const Vector3 &b) const
+        {
+                return sub(b).lengthSquared();
+        }
+
+        float distance(const Vector3 &b) const
+        {
+                return std::sqrt(distanceSquared(b));
+        }
+
+        float distance2d(const Vector3 &b) const
+        {
+                return std::sqrt((x - b.x) * (x - b.x) + (y - b.y) * (y - b.y));
+        }
+
+        Vector3 normalize() const
+        {
+                float size = length();
+                return size > 0.0f ? scale(1.0f / size) : Vector3{};
+        }
+
+        Vector3 lerp(const Vector3 &b, float t) const
+        {
+                return { x + (b.x - x) * t, y + (b.y - y) * t, z + (b.z - z) * t };
+        }
+
+        bool equals(const Vector3 &b, float tolerance = 1e-6f) const
+        {
+                return std::fabs(x - b.x) <= tolerance && std::fabs(y - b.y) <= tolerance && std::fabs(z - b.z) <= tolerance;
+        }
+
+        float angleTo(const Vector3 &b) const
+        {
+                float lengths = std::sqrt(lengthSquared() * b.lengthSquared());
+                return lengths > 0.0f ? std::acos(std::fmin(1.0f, std::fmax(-1.0f, dot(b) / lengths))) : 0.0f;
+        }
+
+        float heading() const
+        {
+                return Vector2{ x, y }.heading();
+        }
+};
+
+struct Quaternion {
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        float w = 1.0f;
+
+        static Quaternion fromAxisAngle(const Vector3 &axis, float angle)
+        {
+                Vector3 unit = axis.normalize();
+                float sine = std::sin(angle / 2.0f);
+                return { unit.x * sine, unit.y * sine, unit.z * sine, std::cos(angle / 2.0f) };
+        }
+
+        static Quaternion fromHeading(float heading)
+        {
+                return { 0.0f, 0.0f, std::sin(heading / 2.0f), std::cos(heading / 2.0f) };
+        }
+
+        static Quaternion fromEuler(const Vector3 &rotation)
+        {
+                float sx = std::sin(rotation.x / 2.0f);
+                float cx = std::cos(rotation.x / 2.0f);
+                float sy = std::sin(rotation.y / 2.0f);
+                float cy = std::cos(rotation.y / 2.0f);
+                float sz = std::sin(rotation.z / 2.0f);
+                float cz = std::cos(rotation.z / 2.0f);
+                return { cz * sx * cy - sz * cx * sy, cz * cx * sy + sz * sx * cy, cz * sx * sy + sz * cx * cy, cz * cx * cy - sz * sx * sy };
+        }
+
+        static Quaternion fromTo(const Vector3 &from, const Vector3 &to)
+        {
+                Vector3 a = from.normalize();
+                Vector3 b = to.normalize();
+                float cosine = a.dot(b);
+                if (cosine < -0.999999f) {
+                        return fromAxisAngle(std::fabs(a.x) < 0.9f ? a.cross(Vector3::right()) : a.cross(Vector3::forward()), 3.14159265f);
+                }
+                Vector3 axis = a.cross(b);
+                return Quaternion{ axis.x, axis.y, axis.z, 1.0f + cosine }.normalize();
+        }
+
+        static Quaternion lookAt(const Vector3 &direction, const Vector3 &upward = Vector3::up())
+        {
+                Vector3 forward = direction.normalize();
+                Vector3 right = forward.cross(upward).normalize();
+                if (right.lengthSquared() == 0.0f) {
+                        return fromTo(Vector3::forward(), forward);
+                }
+                Vector3 above = right.cross(forward);
+                float trace = right.x + forward.y + above.z;
+                if (trace > 0.0f) {
+                        float s = 2.0f * std::sqrt(trace + 1.0f);
+                        return { (forward.z - above.y) / s, (above.x - right.z) / s, (right.y - forward.x) / s, s / 4.0f };
+                }
+                if (right.x > forward.y && right.x > above.z) {
+                        float s = 2.0f * std::sqrt(1.0f + right.x - forward.y - above.z);
+                        return { s / 4.0f, (forward.x + right.y) / s, (above.x + right.z) / s, (forward.z - above.y) / s };
+                }
+                if (forward.y > above.z) {
+                        float s = 2.0f * std::sqrt(1.0f + forward.y - right.x - above.z);
+                        return { (forward.x + right.y) / s, s / 4.0f, (above.y + forward.z) / s, (above.x - right.z) / s };
+                }
+                float s = 2.0f * std::sqrt(1.0f + above.z - right.x - forward.y);
+                return { (above.x + right.z) / s, (above.y + forward.z) / s, s / 4.0f, (right.y - forward.x) / s };
+        }
+
+        Quaternion mul(const Quaternion &b) const
+        {
+                return { w * b.x + x * b.w + y * b.z - z * b.y, w * b.y - x * b.z + y * b.w + z * b.x, w * b.z + x * b.y - y * b.x + z * b.w, w * b.w - x * b.x - y * b.y - z * b.z };
+        }
+
+        Quaternion conjugate() const
+        {
+                return { -x, -y, -z, w };
+        }
+
+        float dot(const Quaternion &b) const
+        {
+                return x * b.x + y * b.y + z * b.z + w * b.w;
+        }
+
+        Quaternion inverse() const
+        {
+                float squared = dot(*this);
+                return { -x / squared, -y / squared, -z / squared, w / squared };
+        }
+
+        float length() const
+        {
+                return std::sqrt(dot(*this));
+        }
+
+        Quaternion normalize() const
+        {
+                float size = length();
+                return size == 0.0f ? Quaternion{} : Quaternion{ x / size, y / size, z / size, w / size };
+        }
+
+        Vector3 rotate(const Vector3 &v) const
+        {
+                float tx = 2.0f * (y * v.z - z * v.y);
+                float ty = 2.0f * (z * v.x - x * v.z);
+                float tz = 2.0f * (x * v.y - y * v.x);
+                return { v.x + w * tx + (y * tz - z * ty), v.y + w * ty + (z * tx - x * tz), v.z + w * tz + (x * ty - y * tx) };
+        }
+
+        Vector3 right() const
+        {
+                return { 1.0f - 2.0f * (y * y + z * z), 2.0f * (x * y + w * z), 2.0f * (x * z - w * y) };
+        }
+
+        Vector3 forward() const
+        {
+                return { 2.0f * (x * y - w * z), 1.0f - 2.0f * (x * x + z * z), 2.0f * (y * z + w * x) };
+        }
+
+        Vector3 up() const
+        {
+                return { 2.0f * (x * z + w * y), 2.0f * (y * z - w * x), 1.0f - 2.0f * (x * x + y * y) };
+        }
+
+        Vector3 toEuler() const
+        {
+                float pitch = std::fmax(-1.0f, std::fmin(1.0f, 2.0f * (y * z + w * x)));
+                if (std::fabs(pitch) > 0.999999f) {
+                        return { std::asin(pitch), 0.0f, std::atan2(2.0f * (x * y + w * z), 1.0f - 2.0f * (y * y + z * z)) };
+                }
+                return { std::asin(pitch), std::atan2(-2.0f * (x * z - w * y), 1.0f - 2.0f * (x * x + y * y)), std::atan2(-2.0f * (x * y - w * z), 1.0f - 2.0f * (x * x + z * z)) };
+        }
+
+        Quaternion slerp(const Quaternion &b, float t) const
+        {
+                float cosine = dot(b);
+                float side = cosine < 0.0f ? -1.0f : 1.0f;
+                cosine *= side;
+                float mine = 1.0f - t;
+                float theirs = t;
+                if (cosine < 0.9995f) {
+                        float angle = std::acos(cosine);
+                        float sine = std::sin(angle);
+                        mine = std::sin((1.0f - t) * angle) / sine;
+                        theirs = std::sin(t * angle) / sine;
+                }
+                theirs *= side;
+                return Quaternion{ x * mine + b.x * theirs, y * mine + b.y * theirs, z * mine + b.z * theirs, w * mine + b.w * theirs }.normalize();
+        }
+
+        bool equals(const Quaternion &b, float tolerance = 1e-6f) const
+        {
+                return std::fabs(x - b.x) <= tolerance && std::fabs(y - b.y) <= tolerance && std::fabs(z - b.z) <= tolerance && std::fabs(w - b.w) <= tolerance;
+        }
 };
 
 namespace engine {
@@ -718,6 +1046,16 @@ namespace engine {
                         return text(value.x) + " " + text(value.y) + " " + text(value.z);
                 }
 
+                inline std::string text(const Vector2 &value)
+                {
+                        return text(value.x) + " " + text(value.y);
+                }
+
+                inline std::string text(const Quaternion &value)
+                {
+                        return text(value.x) + " " + text(value.y) + " " + text(value.z) + " " + text(value.w);
+                }
+
                 inline std::string text(const Value &value)
                 {
                         switch (value.kind) {
@@ -903,6 +1241,11 @@ namespace engine {
                         void put(int value)
                         {
                                 args[count++] = (uint32_t)value;
+                        }
+
+                        void put(Any value)
+                        {
+                                args[count++] = value;
                         }
 
                         void put(bool value)
@@ -1256,6 +1599,64 @@ namespace engine {
                 int32_t status = __engine_export_call(resource.data(), (uint32_t)resource.size(), name.data(), (uint32_t)name.size(), data.data(), (uint32_t)data.size());
                 Value value = msgpack::unpack(detail::pulled(__engine_export_result)).value_or(Value());
                 return status == 1 ? Result{ true, std::move(value), "" } : Result{ false, Value(), value.asText() };
+        }
+
+        namespace math {
+                inline float clamp(float value, float least, float most)
+                {
+                        return std::fmin(std::fmax(value, least), most);
+                }
+
+                inline float lerp(float from, float to, float t)
+                {
+                        return from + (to - from) * t;
+                }
+
+                inline float toRadians(float degrees)
+                {
+                        return degrees * 3.14159265f / 180.0f;
+                }
+
+                inline float toDegrees(float radians)
+                {
+                        return radians * 180.0f / 3.14159265f;
+                }
+
+                inline float wrapAngle(float angle)
+                {
+                        float turned = std::fmod(angle, 6.2831853f);
+                        return turned > 3.14159265f ? turned - 6.2831853f : turned <= -3.14159265f ? turned + 6.2831853f : turned;
+                }
+
+                inline float angleDifference(float from, float to)
+                {
+                        return wrapAngle(to - from);
+                }
+
+                inline float moveTowards(float from, float to, float step)
+                {
+                        return std::fabs(to - from) <= step ? to : from + (to > from ? step : -step);
+                }
+
+                inline Vector3 toWorld(const Vector3 &position, const Quaternion &rotation, const Vector3 &offset)
+                {
+                        return position.add(rotation.rotate(offset));
+                }
+
+                inline Vector3 toWorld(const Vector3 &position, float heading, const Vector3 &offset)
+                {
+                        return toWorld(position, Quaternion::fromHeading(heading), offset);
+                }
+
+                inline Vector3 toLocal(const Vector3 &position, const Quaternion &rotation, const Vector3 &point)
+                {
+                        return rotation.conjugate().rotate(point.sub(position));
+                }
+
+                inline Vector3 toLocal(const Vector3 &position, float heading, const Vector3 &point)
+                {
+                        return toLocal(position, Quaternion::fromHeading(heading), point);
+                }
         }
 
         inline std::string getCurrentResourceName()

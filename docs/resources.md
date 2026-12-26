@@ -36,6 +36,10 @@ entry = main.wasm
 memory = 256
 ```
 
+`trusted = true` lets a resource call any native with any arguments, unchecked.
+
+Only trust a resource you wrote or read.
+
 Other keys are metadata, such as `version` or `author`.
 
 An empty resource name reads the metadata of the resource asking.
@@ -242,6 +246,25 @@ __attribute__((export_name("__engine_tick"))) void engine_tick(int64_t now) { }
 ```
 
 See [hooktest](../ext/examples/resources/hooktest/main.c) for natives from C.
+
+### Vectors and rotations
+
+Every SDK has `Vector2`, `Vector3` and `Quaternion`, with the game's own directions.
+
+- x is right, y is forward, z is up, and angles are radians.
+- A heading turns from y towards -x.
+- An entity at heading `h` looks along `(-sin h, cos h, 0)`.
+- `fromEuler` takes the rotation of `QUATERNION_FROM_EULER_RADIANS`.
+
+The names are the same everywhere: PascalCase in C#, snake_case in Blood.
+
+- `Vector3`: `add`, `sub`, `scale`, `dot`, `cross`, `length`, `distance`
+- `Vector3` also: `normalize`, `lerp`, `heading`, `angleTo`, `distance2d`
+- `Vector3::fromHeading(heading, pitch)`, `Vector3::forward()`, `right()`, `up()`
+- `Quaternion` from: `fromEuler`, `fromHeading`, `fromAxisAngle`, `fromTo`, `lookAt`
+- `Quaternion`: `mul`, `rotate`, `conjugate`, `toEuler`, `slerp`, `forward`
+- `math` *(`EngineMath` in C#)*: `clamp`, `lerp`, `wrapAngle`, `angleDifference`
+- `math` also: `moveTowards`, `toWorld`, `toLocal`
 
 ### Keys
 

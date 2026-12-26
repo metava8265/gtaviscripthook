@@ -52,6 +52,94 @@ static bool natives_matches(uintptr_t at, const short *pattern, size_t count)
         return true;
 }
 
+static bool natives_move(const u8 *code, size_t left, u8 opcode, size_t *length, u8 *reg, u8 *base)
+{
+        if (left < 3 || (code[0] & 0xFA) != 0x48 || code[1] != opcode) {
+                return false;
+        }
+        u8 modrm = code[2];
+        u8 rm = modrm & 7;
+        size_t at = 3;
+        if (rm == 4) {
+                if (left <= at || code[at] != 0x24) {
+                        return false;
+                }
+                at++;
+        }
+        if ((modrm >> 6) == 1) {
+                if (left <= at || code[at] != 0) {
+                        return false;
+                }
+                at++;
+        } else if ((modrm >> 6) != 0 || rm == 5) {
+                return false;
+        }
+        *length = at;
+        *reg = (u8)(((modrm >> 3) & 7) | ((code[0] & 4) << 1));
+        *base = (u8)(rm | ((code[0] & 1) << 3));
+        return true;
+}
+
+static bool natives_movabs(const u8 *code, size_t left, u8 *reg, u64 *value)
+{
+        if (left < 10 || (code[0] != 0x48 && code[0] != 0x49) || (code[1] & 0xF8) != 0xB8) {
+                return false;
+        }
+        *reg = (u8)((code[1] & 7) | ((code[0] & 1) << 3));
+        memcpy(value, code + 2, 8);
+        return true;
+}
+
+static u64 natives_handler_hash(const u8 *code, size_t left, size_t window)
+{
+        window = window < left ? window : left;
+        window = window < 160 ? window : 160;
+        for (size_t at = 0; at < window; at++) {
+                bool extended = code[at] == 0x41;
+                const u8 *test = code + at + extended;
+                size_t room = left - at - extended;
+                size_t tested = 0;
+                if (room >= 4 && test[0] == 0x83 && (test[1] & 0xF8) == 0x78 && (test[1] & 7) != 4 && test[2] == 0x10 && test[3] == 0x00) {
+                        tested = extended + 4;
+                } else if (extended && room >= 5 && test[0] == 0x83 && test[1] == 0x7C && test[2] == 0x24 && test[3] == 0x10 && test[4] == 0x00) {
+                        tested = 6;
+                } else {
+                        continue;
+                }
+                size_t after = at + tested;
+                for (size_t jump = after; jump < after + 24 && jump < left; jump++) {
+                        s64 target = -1;
+                        if (code[jump] == 0x78 && jump + 2 <= left) {
+                                target = (s64)jump + 2 + (s8)code[jump + 1];
+                        } else if (code[jump] == 0x0F && jump + 6 <= left && code[jump + 1] == 0x88) {
+                                s32 relative;
+                                memcpy(&relative, code + jump + 2, 4);
+                                target = (s64)jump + 6 + relative;
+                        }
+                        if (target < 0 || (size_t)target >= left) {
+                                continue;
+                        }
+                        const u8 *report = code + target;
+                        size_t report_left = left - (size_t)target;
+                        size_t load_length = 0;
+                        size_t store_length = 0;
+                        u8 load_reg = 0;
+                        u8 load_base = 0;
+                        u8 store_reg = 0;
+                        u8 store_base = 0;
+                        u8 hash_reg = 0;
+                        u64 hash = 0;
+                        if (natives_move(report, report_left, 0x8B, &load_length, &load_reg, &load_base) && natives_movabs(report + load_length, report_left - load_length, &hash_reg, &hash) && natives_move(report + load_length + 10, report_left - load_length - 10, 0x89, &store_length, &store_reg, &store_base) && store_base == load_reg && store_reg == hash_reg) {
+                                return hash;
+                        }
+                        if (natives_movabs(report, report_left, &hash_reg, &hash) && natives_move(report + 10, report_left - 10, 0x8B, &load_length, &load_reg, &load_base) && natives_move(report + 10 + load_length, report_left - 10 - load_length, 0x89, &store_length, &store_reg, &store_base) && store_base == load_reg && store_reg == hash_reg && load_reg != hash_reg) {
+                                return hash;
+                        }
+                }
+        }
+        return 0;
+}
+
 static size_t natives_slot(u64 hash)
 {
         size_t slot = (size_t)((hash * 0x9E3779B97F4A7C15ull) >> 50);
@@ -69,10 +157,6 @@ bool natives_install(uintptr_t base)
         static const short tls_holder[] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, 0x48, 0x8B, 0x00, 0x48, 0x8B, 0x90, -1, -1, -1, -1, 0x31, 0xC0, 0x48, 0x85, 0xD2, 0x75, 0x03, 0x89, 0x01, 0xC3 };
         static const short thread_count[] = { 0x44, 0x8B, 0x05, -1, -1, -1, -1, 0x45, 0x85, 0xC0, 0x0F, 0x84, -1, -1, -1, -1, 0x89, 0xF0, 0x41, 0xFF, 0xC8, 0xC1, 0xE8, 0x10, 0x31, 0xF0, 0x69, 0xC0, 0x6B, 0xCA, 0xEB, 0x85 };
         static const short thread_table[] = { 0x48, 0x8B, 0x15, -1, -1, -1, -1, 0x44, 0x21, 0xC0, 0x49, 0x89, 0xC1, 0x49, 0xC1, 0xE1, 0x04 };
-        static const char table[] = {
-#embed "ext/natives/hashes-1.0.2.1.txt"
-                , 0
-        };
         bool known = natives_matches(base + 0x4F61F00, tls_holder, sizeof tls_holder / sizeof *tls_holder);
         known = known && natives_matches(base + 0x4F61F4F, thread_count, sizeof thread_count / sizeof *thread_count);
         known = known && natives_matches(base + 0x4F61F83, thread_table, sizeof thread_table / sizeof *thread_table);
@@ -81,20 +165,58 @@ bool natives_install(uintptr_t base)
                 return false;
         }
         natives_tls_index = *(const u32 *)(base + 0x6E08B2C);
-        const char *at = table;
-        while (*at) {
-                char *end = NULL;
-                u64 hash = strtoull(at, &end, 16);
-                u64 offset = strtoull(end, &end, 16);
-                const char *line = strchr(end, '\n');
-                at = line ? line + 1 : end + strlen(end);
-                size_t slot = natives_slot(hash);
-                if (hash == 0 || offset >= 0xB06D000 || natives_hashes[slot] == hash || natives_count >= sizeof natives_hashes / sizeof *natives_hashes / 2) {
+        uintptr_t header = base + *(const u32 *)(base + 0x3C);
+        uintptr_t optional = header + 24;
+        u32 image_size = *(const u32 *)(optional + 56);
+        const u32 *unwound = (const u32 *)(base + *(const u32 *)(optional + 112 + 3 * 8));
+        size_t functions = *(const u32 *)(optional + 112 + 3 * 8 + 4) / 12;
+        u64 twice = 0;
+        for (size_t i = 0; i < functions && !twice; i++) {
+                u32 begin = unwound[i * 3];
+                u32 end = unwound[i * 3 + 1];
+                u64 hash = begin < image_size ? natives_handler_hash((const u8 *)(base + begin), image_size - begin, end > begin ? end - begin : 0) : 0;
+                size_t slot = hash ? natives_slot(hash) : 0;
+                if (hash && natives_hashes[slot] == hash) {
+                        twice = hash;
+                } else if (hash && natives_count < sizeof natives_hashes / sizeof *natives_hashes / 2) {
+                        natives_hashes[slot] = hash;
+                        natives_handlers[slot] = base + begin;
+                        natives_count++;
+                }
+        }
+        const u8 *section = (const u8 *)(optional + *(const u16 *)(header + 20));
+        for (u16 k = 0; k < *(const u16 *)(header + 6) && !twice; k++, section += 40) {
+                u32 start = *(const u32 *)(section + 12);
+                u32 size = *(const u32 *)(section + 8);
+                if (!(*(const u32 *)(section + 36) & 0x20000000) || start >= image_size) {
                         continue;
                 }
-                natives_hashes[slot] = hash;
-                natives_handlers[slot] = base + (uintptr_t)offset;
-                natives_count++;
+                for (u32 rva = start; rva < start + size && rva < image_size && !twice; rva += 16) {
+                        u64 hash = natives_handler_hash((const u8 *)(base + rva), image_size - rva, 1);
+                        size_t low = 0;
+                        size_t high = functions;
+                        while (hash && low < high) {
+                                size_t mid = low + (high - low) / 2;
+                                if (unwound[mid * 3] <= rva) {
+                                        low = mid + 1;
+                                } else {
+                                        high = mid;
+                                }
+                        }
+                        bool inside = hash && low > 0 && rva < unwound[(low - 1) * 3 + 1];
+                        size_t slot = hash && !inside ? natives_slot(hash) : 0;
+                        if (hash && !inside && natives_hashes[slot] == hash) {
+                                twice = hash;
+                        } else if (hash && !inside && natives_count < sizeof natives_hashes / sizeof *natives_hashes / 2) {
+                                natives_hashes[slot] = hash;
+                                natives_handlers[slot] = base + rva;
+                                natives_count++;
+                        }
+                }
+        }
+        if (twice) {
+                client_log(LOG_ERROR, "Two game native handlers report the hash 0x%016llX, so the scan isn't trusted and no natives can be called", twice);
+                return false;
         }
         natives_base = base;
         static const u8 global_init[] = { 0x8B, 0x96, 0x28, 0x01, 0x00, 0x00, 0x48, 0x85, 0xD2, 0x74, 0x23, 0x8B, 0x8E, 0x2C, 0x01, 0x00, 0x00, 0xE8, 0xA1, 0x2B, 0xF9, 0x00, 0x48, 0x89, 0x86, 0x58, 0x01, 0x00, 0x00 };
@@ -281,9 +403,10 @@ void natives_thread_start(void)
                         why = "the game script handler manager isn't set up yet";
                 } else if (slot == count) {
                         why = "the game script thread pool has no free thread";
+                } else if (!natives_own && !(natives_own = VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) {
+                        why = "there was no memory for it";
                 } else {
-                        if (!natives_own) {
-                                natives_own = VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+                        if (!*(const uintptr_t *)natives_own) {
                                 ((void (*)(u8 *, u64))(natives_base + 0x17CAD10))(natives_own, 0);
                                 uintptr_t *table = (uintptr_t *)(natives_own + 0x600);
                                 memcpy(table, (const uintptr_t *)(natives_base + 0x6308290) - 1, 14 * sizeof *table);
