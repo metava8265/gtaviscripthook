@@ -184,6 +184,20 @@ static wasm_trap_t *module_ref(void *env, wasmtime_caller_t *caller, wasmtime_va
 }
 
 Resource *module_running;
+bool module_costing;
+static u64 module_nested;
+
+static u64 module_clock(void)
+{
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        return (u64)now.QuadPart;
+}
+
+u64 module_memory_bytes(Resource *resource)
+{
+        return resource->ready ? wasmtime_memory_data_size(wasmtime_store_context(resource->store), &resource->memory) : 0;
+}
 
 static bool module_call(Resource *resource, const wasmtime_func_t *function, const wasmtime_val_t *args, size_t count, const char *what)
 {
@@ -194,7 +208,14 @@ static bool module_call(Resource *resource, const wasmtime_func_t *function, con
         module_running = resource;
         module_text_count = 0;
         module_ref_count = 0;
+        bool timed = module_costing;
+        u64 nested = module_nested;
+        module_nested = 0;
+        u64 started = timed ? module_clock() : 0;
         wasmtime_error_t *error = wasmtime_func_call(context, function, args, count, NULL, 0, &trap);
+        u64 spent = timed ? module_clock() - started : 0;
+        resource->cost_frame += spent > module_nested ? spent - module_nested : 0;
+        module_nested = nested + spent;
         module_text_count = 0;
         module_ref_count = 0;
         module_running = outer;
@@ -578,7 +599,12 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
                 used++;
         }
         u64 returned[4] = { 0, 0, 0, 0 };
+        u64 started = module_costing ? module_clock() : 0;
         bool done = natives_is_async(hash) ? natives_task_start(resource, hash, call, given, returned) : natives_call(hash, call, given, returned);
+        if (started) {
+                resource->cost_natives += module_clock() - started;
+                resource->cost_calls++;
+        }
         memcpy(memory + out, returned, sizeof returned);
         for (u32 k = 0; k < used; k++) {
                 memcpy(memory + out + 32 + 16 * k, scratch[k], 16);

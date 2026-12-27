@@ -392,6 +392,18 @@ The scripthook checks resources once a second:
 
 `restart <folder>` in the in-game console does the same by hand.
 
+### Costs
+
+`cost` in the in-game console measures what each resource takes, for 5 s or the seconds given, up to 60.
+
+- The time of its ticks, events and exports a frame, on average and at most.
+- How much of that time is spent in natives, and how many natives were called.
+- The memory it uses, of its limit.
+- An export is counted for the resource that runs it, not the one that calls it.
+- Nothing is measured outside a measurement.
+
+The results are written to the console and `scripthook.log`.
+
 ### Load order
 
 `resources/resources.ini`:

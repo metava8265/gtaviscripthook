@@ -4,6 +4,7 @@
 #include <deque>
 #include <float.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,6 +58,7 @@ struct Command {
 const Command COMMANDS[] = {
         { "notify", "notify <text> - show a notification" },
         { "restart", "restart <resource> - load a resource again from its folder in resources" },
+        { "cost", "cost [seconds] - measure for 5 s, or the seconds given up to 60, what each resource takes of a frame" },
         { "help", "help - the commands this console takes" },
         { "history", "history - the last 10 lines typed" },
         { "clear", "clear - empty the console" },
@@ -560,6 +562,13 @@ extern "C" bool console_draw(ImFont *face, float pixels, bool released, bool let
                                                                 console_printed.push_back("restart takes the name of a folder in resources, e.g. restart hooktest");
                                                         } else if (!client_restart_request(rest.c_str())) {
                                                                 console_printed.push_back("restart: 8 restarts are already waiting for the next game frame");
+                                                        }
+                                                } else if (name == "cost") {
+                                                        int seconds = rest.empty() ? 5 : atoi(rest.c_str());
+                                                        if (seconds < 1 || seconds > 60) {
+                                                                console_printed.push_back("cost takes the seconds to measure, from 1 to 60, e.g. cost 10");
+                                                        } else if (!client_cost_request((u32)seconds)) {
+                                                                console_printed.push_back("cost: a measurement is already running");
                                                         }
                                                 } else if (name == "quit") {
                                                         overlay_quit();

@@ -39,6 +39,12 @@ static char client_restarts[8][128];
 static size_t client_restart_count;
 static size_t client_pending_size;
 static SRWLOCK client_log_lock = SRWLOCK_INIT;
+static volatile LONG client_cost_asked;
+static u64 client_cost_until;
+static u64 client_cost_from;
+static u64 client_cost_last;
+static u64 client_cost_slowest;
+static u64 client_cost_frames;
 
 typedef struct ClientSeen {
         s64 thread;
@@ -328,6 +334,71 @@ bool client_restart_request(const char *name)
         }
         ReleaseSRWLockExclusive(&client_restart_lock);
         return queued;
+}
+
+bool client_cost_request(u32 seconds)
+{
+        return InterlockedCompareExchange(&client_cost_asked, (LONG)seconds, 0) == 0 && !module_costing;
+}
+
+static void client_cost_frame(void)
+{
+        LARGE_INTEGER now;
+        LARGE_INTEGER rate;
+        QueryPerformanceCounter(&now);
+        QueryPerformanceFrequency(&rate);
+        u64 at = (u64)now.QuadPart;
+        u32 asked = (u32)InterlockedExchange(&client_cost_asked, 0);
+        if (asked && !module_costing) {
+                for (size_t i = 0; i < client_count; i++) {
+                        Resource *resource = client_resources[i];
+                        resource->cost_frame = resource->cost_total = resource->cost_peak = resource->cost_natives = resource->cost_calls = 0;
+                }
+                client_cost_from = client_cost_last = at;
+                client_cost_until = at + (u64)asked * (u64)rate.QuadPart;
+                client_cost_slowest = client_cost_frames = 0;
+                module_costing = true;
+                client_log(LOG_INFO, "Measuring what each resource costs for %u s", asked);
+                return;
+        }
+        if (!module_costing) {
+                return;
+        }
+        u64 gap = at - client_cost_last;
+        client_cost_slowest = gap > client_cost_slowest ? gap : client_cost_slowest;
+        client_cost_last = at;
+        client_cost_frames++;
+        for (size_t i = 0; i < client_count; i++) {
+                Resource *resource = client_resources[i];
+                resource->cost_peak = resource->cost_frame > resource->cost_peak ? resource->cost_frame : resource->cost_peak;
+                resource->cost_total += resource->cost_frame;
+                resource->cost_frame = 0;
+        }
+        if (at < client_cost_until) {
+                return;
+        }
+        module_costing = false;
+        double ms = 1000.0 / (double)rate.QuadPart;
+        u64 frames = client_cost_frames ? client_cost_frames : 1;
+        client_log(LOG_INFO, "Over %.1f s and %llu frames, a frame took %.2f ms on average and %.2f ms at most", (double)(at - client_cost_from) * ms / 1000.0, client_cost_frames, (double)(at - client_cost_from) * ms / (double)frames, (double)client_cost_slowest * ms);
+        Resource *order[256];
+        for (size_t i = 0; i < client_count; i++) {
+                order[i] = client_resources[i];
+        }
+        for (size_t i = 1; i < client_count; i++) {
+                for (size_t k = i; k > 0 && order[k]->cost_total > order[k - 1]->cost_total; k--) {
+                        Resource *swap = order[k];
+                        order[k] = order[k - 1];
+                        order[k - 1] = swap;
+                }
+        }
+        for (size_t i = 0; i < client_count; i++) {
+                Resource *resource = order[i];
+                if (!resource->loaded) {
+                        continue;
+                }
+                client_log(LOG_INFO, "%s: %.3f ms a frame on average, %.3f ms at most, %.3f ms of it in %llu native calls, %.1f of %u MB of memory%s", resource->folder, (double)resource->cost_total * ms / (double)frames, (double)resource->cost_peak * ms, (double)resource->cost_natives * ms / (double)frames, resource->cost_calls, (double)module_memory_bytes(resource) / 1048576.0, resource->memory_limit, resource->faulted ? ", stopped" : "");
+        }
 }
 
 bool client_readable(uintptr_t at, size_t size)
@@ -660,6 +731,7 @@ void client_tick(void *context)
                         u8 bit = (u8)(1 << (vk & 7));
                         client_keys[vk >> 3] = keys && (GetAsyncKeyState(vk) & 0x8000) ? (u8)(client_keys[vk >> 3] | bit) : (u8)(client_keys[vk >> 3] & ~bit);
                 }
+                client_cost_frame();
                 module_events_next_frame();
                 s64 now = (s64)GetTickCount64();
                 for (size_t i = 0; i < client_count; i++) {
