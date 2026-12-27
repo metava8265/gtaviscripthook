@@ -15,7 +15,7 @@ pub extern service Host {
         fn export_result(mut out: [u8]) -> i32 = "export_result";
         fn keep(slot: i32, handle: u64) -> () = "keep";
         fn kept(slot: i32) -> u64 = "kept";
-        fn keys(mut out: [u8]) -> i32 = "keys";
+        fn input(mut out: [u8]) -> i32 = "input";
         fn resource_name(mut out: [u8]) -> i32 = "resource_name";
         fn metadata(resource: [u8], key: [u8], mut out: [u8]) -> i32 = "metadata";
         fn global(hash: u32, offset: u32, width: u32, mut data: [u8], write: i32) -> i32 = "global";
@@ -454,8 +454,7 @@ pub struct Sdk {
         exports: Vec<str> = []
         answer: Option<Value> = .None
         invoking: str = ""
-        keys: Vec<u8> = []
-        pressed: Vec<u8> = []
+        input: Vec<u8> = []
         tasks: Vec<i32> = []
 }
 
@@ -563,13 +562,23 @@ pub fn answer(value: Value) needs { Host } {
         s.answer = .Some(value.clone())
 }
 
-priv fn read_keys() -> Vec<u8> needs { Host } {
+priv fn read_input() -> Vec<u8> needs { Host } {
         let out = Vec.new<u8>()
-        for _ in 0..32 {
+        for _ in 0..380 {
                 out.push(0)
         }
-        let _ = Host.keys(mut out)
+        let _ = Host.input(mut out)
         out
+}
+
+priv fn input_int(bytes: [u8], at: u64) -> i32 {
+        let word: u64 = 0
+        for k in 0..4 {
+                if at + k < bytes.len() {
+                        word = word | (bytes[at + k].to_u64() << (8 * k))
+                }
+        }
+        word.to_u32().to_i32()
 }
 
 priv fn bit_set(bytes: [u8], key: u32) -> bool {
@@ -675,13 +684,44 @@ pub fn set_global_float(script: str, offset: u32, value: f32) -> bool needs { Ho
 pub fn is_key_down(key: u32) -> bool needs { Host } {
         let s = take_sdk()
         defer { put_sdk(move s) }
-        bit_set(s.keys, key)
+        s.input.len() >= 96 && bit_set(s.input[0..32], key)
 }
 
 pub fn is_key_just_pressed(key: u32) -> bool needs { Host } {
         let s = take_sdk()
         defer { put_sdk(move s) }
-        bit_set(s.pressed, key)
+        s.input.len() >= 96 && bit_set(s.input[32..64], key)
+}
+
+pub fn is_key_just_released(key: u32) -> bool needs { Host } {
+        let s = take_sdk()
+        defer { put_sdk(move s) }
+        s.input.len() >= 96 && bit_set(s.input[64..96], key)
+}
+
+pub fn mouse_wheel() -> f32 needs { Host } {
+        let s = take_sdk()
+        defer { put_sdk(move s) }
+        input_int(s.input, 96).to_f32() / 120.0
+}
+
+pub fn mouse_moved() -> (i32, i32) needs { Host } {
+        let s = take_sdk()
+        defer { put_sdk(move s) }
+        (input_int(s.input, 100), input_int(s.input, 104))
+}
+
+pub fn mouse_position() -> Option<(i32, i32)> needs { Host } {
+        let s = take_sdk()
+        defer { put_sdk(move s) }
+        if input_int(s.input, 116) != 0 { .Some((input_int(s.input, 108), input_int(s.input, 112))) } else { .None }
+}
+
+pub fn typed_text() -> str needs { Host } {
+        let s = take_sdk()
+        defer { put_sdk(move s) }
+        let size = std.num.min(std.num.max(input_int(s.input, 120), 0).to_u64(), 256)
+        if s.input.len() >= 124 + size { std.text.from_utf8_lossy(s.input[124..124 + size]) } else { "" }
 }
 
 pub fn get_current_resource_name() -> str needs { Host } {
@@ -1237,7 +1277,7 @@ pub fn Call.took_entity(c: Call, k: u64) -> Entity {
 }
 
 pub fn run_start<R: std.Storable + ?Discard>(f: () -> R from { f }) needs { Host } {
-        Host.keep(0, std.hot.box_new<Sdk>(Sdk { now: Host.now().to_u64(), keys: read_keys() }))
+        Host.keep(0, std.hot.box_new<Sdk>(Sdk { now: Host.now().to_u64(), input: read_input() }))
         match move std.hot.try_box_new<R>(f()) {
                 .Ok(handle) => Host.keep(1, handle),
                 .Err(state) => std.hot.box_put<R>(0, move state),
@@ -1271,27 +1311,23 @@ pub fn run_tick<R: std.Storable + ?Discard>(now_signed: i64, f: (mut R, Event) -
                 }
                 record = pulled(0)
         }
-        let current = read_keys()
+        let current = read_input()
         {
                 let s = take_sdk()
                 defer { put_sdk(move s) }
-                let pressed = Vec.new<u8>()
                 for i in 0..32 {
-                        let was = if i < s.keys.len() { s.keys[i].to_u64() } else { 0 }
-                        let is = current[i].to_u64()
-                        pressed.push(((is ^ was) & is).to_u8())
+                        let pressed = current[32 + i].to_u64()
+                        let released = current[64 + i].to_u64()
                         for bit in 0..8 {
-                                let before = (was >> bit) & 1
-                                let after = (is >> bit) & 1
-                                if after == 1 && before == 0 {
+                                if ((pressed >> bit) & 1) == 1 {
                                         events.push(.KeyDown { key: (i * 8 + bit).to_u32() })
-                                } else if after == 0 && before == 1 {
+                                }
+                                if ((released >> bit) & 1) == 1 {
                                         events.push(.KeyUp { key: (i * 8 + bit).to_u32() })
                                 }
                         }
                 }
-                s.keys = current.clone()
-                s.pressed = pressed
+                s.input = current.clone()
         }
         events.push(.Tick { now })
         {

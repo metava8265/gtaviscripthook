@@ -50,8 +50,29 @@ typedef struct Resource {
         bool faulted;
 } Resource;
 
+typedef struct ClientKey {
+        u8 vk;
+        u8 down;
+} ClientKey;
+
+typedef struct ClientInput {
+        u8 held[32];
+        u8 pressed[32];
+        u8 released[32];
+        s32 wheel;
+        s32 moved_x;
+        s32 moved_y;
+        s32 x;
+        s32 y;
+        u32 pointed;
+        u32 typed_size;
+        char typed[256];
+} ClientInput;
+
+_Static_assert(sizeof(ClientInput) == 380, "the input frame resources read is 380 bytes");
+
+extern ClientInput client_input;
 extern wchar_t client_folder[520];
-extern u8 client_keys[32];
 extern const u8 client_notice_face[];
 extern const size_t client_notice_face_size;
 
@@ -95,6 +116,7 @@ void overlay_install(void);
 void overlay_notify(const char *text, size_t size);
 void overlay_quit(void);
 bool overlay_game_has_keys(void);
+u32 overlay_input(ClientKey *keys, u32 room, ClientInput *frame);
 void console_log(const char *line, size_t size);
 struct ImFont;
 bool console_draw(struct ImFont *face, float pixels, bool released, bool let_go, bool opened);

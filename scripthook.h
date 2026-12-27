@@ -29,7 +29,7 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("export_args"))) int32_t __engine_export_args(char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("export_return"))) void __engine_export_return(int32_t ok, const char *data, uint32_t size);
         __attribute__((import_module("engine"), import_name("export_result"))) int32_t __engine_export_result(char *out, uint32_t room);
-        __attribute__((import_module("engine"), import_name("keys"))) int32_t __engine_keys(uint8_t *out, uint32_t room);
+        __attribute__((import_module("engine"), import_name("input"))) int32_t __engine_input(void *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("resource_name"))) int32_t __engine_resource_name(char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("metadata"))) int32_t __engine_metadata(const char *resource, uint32_t resource_size, const char *key, uint32_t key_size, char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("global"))) int32_t __engine_global(uint32_t hash, uint32_t offset, uint32_t width, void *data, int32_t write);
@@ -957,6 +957,11 @@ namespace engine {
                 std::string error;
         };
 
+        struct MousePoint {
+                int32_t x = 0;
+                int32_t y = 0;
+        };
+
         struct TaskEnd {
                 int32_t status = -1;
                 std::vector<uint8_t> data;
@@ -1005,6 +1010,22 @@ namespace engine {
                         std::function<void()> run;
                 };
 
+                struct Input {
+                        uint8_t held[32] = {};
+                        uint8_t pressed[32] = {};
+                        uint8_t released[32] = {};
+                        int32_t wheel = 0;
+                        int32_t movedX = 0;
+                        int32_t movedY = 0;
+                        int32_t x = 0;
+                        int32_t y = 0;
+                        uint32_t pointed = 0;
+                        uint32_t typedSize = 0;
+                        char typed[256] = {};
+                };
+
+                static_assert(sizeof(Input) == 380, "the input frame the scripthook gives is 380 bytes");
+
                 struct Listener {
                         std::string name;
                         bool once = false;
@@ -1019,8 +1040,7 @@ namespace engine {
                         std::vector<std::function<void()>> stops;
                         std::map<uint64_t, std::function<void(int)>> keyDowns;
                         std::map<uint64_t, std::function<void(int)>> keyUps;
-                        uint8_t keys[32] = {};
-                        uint8_t pressed[32] = {};
+                        Input input;
                         std::map<uint64_t, Listener> listeners;
                         std::map<std::string, Callable> exports;
                         std::map<int32_t, std::function<void(const TaskEnd &)>> tasks;
@@ -1424,19 +1444,15 @@ namespace engine {
                         State &s = state();
                         s.now = now;
                         events();
-                        uint8_t current[32] = {};
-                        __engine_keys(current, sizeof current);
+                        __engine_input(&s.input, sizeof s.input);
                         std::vector<std::pair<int, bool>> changes;
                         for (int vk = 1; vk < 256; vk++) {
-                                bool was = s.keys[vk >> 3] >> (vk & 7) & 1;
-                                bool is = current[vk >> 3] >> (vk & 7) & 1;
-                                if (was != is) {
-                                        changes.emplace_back(vk, is);
+                                if (s.input.pressed[vk >> 3] >> (vk & 7) & 1) {
+                                        changes.emplace_back(vk, true);
                                 }
-                        }
-                        for (int i = 0; i < 32; i++) {
-                                s.pressed[i] = (uint8_t)(current[i] & ~s.keys[i]);
-                                s.keys[i] = current[i];
+                                if (s.input.released[vk >> 3] >> (vk & 7) & 1) {
+                                        changes.emplace_back(vk, false);
+                                }
                         }
                         for (const auto &[vk, down] : changes) {
                                 std::vector<std::function<void(int)>> runs;
@@ -1607,12 +1623,39 @@ namespace engine {
 
         inline bool isKeyDown(int vk)
         {
-                return vk > 0 && vk < 256 && (detail::state().keys[vk >> 3] >> (vk & 7) & 1);
+                return vk > 0 && vk < 256 && (detail::state().input.held[vk >> 3] >> (vk & 7) & 1);
         }
 
         inline bool isKeyJustPressed(int vk)
         {
-                return vk > 0 && vk < 256 && (detail::state().pressed[vk >> 3] >> (vk & 7) & 1);
+                return vk > 0 && vk < 256 && (detail::state().input.pressed[vk >> 3] >> (vk & 7) & 1);
+        }
+
+        inline bool isKeyJustReleased(int vk)
+        {
+                return vk > 0 && vk < 256 && (detail::state().input.released[vk >> 3] >> (vk & 7) & 1);
+        }
+
+        inline float mouseWheel()
+        {
+                return (float)detail::state().input.wheel / 120.0f;
+        }
+
+        inline MousePoint mouseMoved()
+        {
+                return MousePoint{ detail::state().input.movedX, detail::state().input.movedY };
+        }
+
+        inline std::optional<MousePoint> mousePosition()
+        {
+                const detail::Input &input = detail::state().input;
+                return input.pointed ? std::optional<MousePoint>(MousePoint{ input.x, input.y }) : std::nullopt;
+        }
+
+        inline std::string typedText()
+        {
+                const detail::Input &input = detail::state().input;
+                return std::string(input.typed, input.typedSize <= sizeof input.typed ? input.typedSize : 0);
         }
 
         inline Off onKeyDown(std::function<void(int)> run)
@@ -1775,7 +1818,7 @@ namespace engine {
 
 #define Resource \
         static void engine_resource(); \
-        extern "C" __attribute__((export_name("__engine_start"))) void __engine_start() { engine::detail::state().now = engine::nowMs(); __engine_keys(engine::detail::state().keys, sizeof engine::detail::state().keys); engine::detail::guarded("The resource's start", engine_resource); } \
+        extern "C" __attribute__((export_name("__engine_start"))) void __engine_start() { engine::detail::state().now = engine::nowMs(); __engine_input(&engine::detail::state().input, sizeof engine::detail::state().input); engine::detail::guarded("The resource's start", engine_resource); } \
         extern "C" __attribute__((export_name("__engine_tick"))) void __engine_tick(int64_t now) { engine::detail::tick((uint64_t)now); } \
         extern "C" __attribute__((export_name("__engine_export"))) void __engine_export() { engine::detail::answer(); } \
         extern "C" __attribute__((export_name("__engine_stop"))) void __engine_stop() { for (const std::function<void()> &run : engine::detail::state().stops) { engine::detail::guarded("An onStop handler", run); } } \

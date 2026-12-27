@@ -70,6 +70,19 @@ static bool overlay_cursor_clipped;
 static SRWLOCK overlay_input_lock = SRWLOCK_INIT;
 static OverlayInput overlay_inputs[256];
 static u32 overlay_input_count;
+static SRWLOCK overlay_heard_lock = SRWLOCK_INIT;
+static ClientKey overlay_heard[256];
+static u32 overlay_heard_count;
+static s32 overlay_heard_wheel;
+static s32 overlay_heard_x;
+static s32 overlay_heard_y;
+static char overlay_heard_typed[256];
+static u32 overlay_heard_typed_size;
+static WCHAR overlay_heard_high;
+static POINT overlay_heard_last;
+static bool overlay_heard_placed;
+static bool overlay_raw_mouse;
+static bool overlay_raw_keys;
 static SHORT (WINAPI *overlay_async_key)(int vk);
 static SHORT (WINAPI *overlay_key)(int vk);
 static BOOL (WINAPI *overlay_keyboard)(PBYTE keys);
@@ -126,6 +139,108 @@ static void overlay_srv_free(ImGui_ImplDX12_InitInfo *info, D3D12_CPU_DESCRIPTOR
         overlay.srv_free |= 1ull << slot;
 }
 
+static void overlay_hear_key(u32 vk, bool down)
+{
+        if (vk > 0 && vk < 255 && overlay_heard_count < sizeof overlay_heard / sizeof *overlay_heard) {
+                overlay_heard[overlay_heard_count++] = ClientKey{ (u8)vk, (u8)down };
+        }
+}
+
+static void overlay_hear_typed(WCHAR unit)
+{
+        if (unit >= 0xD800 && unit < 0xDC00) {
+                overlay_heard_high = unit;
+                return;
+        }
+        u32 point = unit >= 0xDC00 && unit < 0xE000 && overlay_heard_high ? 0x10000 + (((u32)overlay_heard_high - 0xD800) << 10) + ((u32)unit - 0xDC00) : unit;
+        overlay_heard_high = 0;
+        if (point < 0x20 || point == 0x7F || (point >= 0xD800 && point < 0xE000)) {
+                return;
+        }
+        char bytes[4];
+        u32 size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+        bytes[0] = (char)(size == 1 ? point : size == 2 ? 0xC0 | point >> 6 : size == 3 ? 0xE0 | point >> 12 : 0xF0 | point >> 18);
+        for (u32 k = 1; k < size; k++) {
+                bytes[k] = (char)(0x80 | (point >> (6 * (size - 1 - k)) & 0x3F));
+        }
+        if (overlay_heard_typed_size + size <= sizeof overlay_heard_typed) {
+                memcpy(overlay_heard_typed + overlay_heard_typed_size, bytes, size);
+                overlay_heard_typed_size += size;
+        }
+}
+
+static void overlay_hear(UINT message, WPARAM w, LPARAM l)
+{
+        static const u8 buttons[5] = { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2 };
+        AcquireSRWLockExclusive(&overlay_heard_lock);
+        if (message == WM_INPUT) {
+                RAWINPUT raw;
+                UINT size = sizeof raw;
+                bool read = GetRawInputData((HRAWINPUT)l, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != (UINT)-1;
+                if (read && raw.header.dwType == RIM_TYPEMOUSE) {
+                        overlay_raw_mouse = true;
+                        if (!(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+                                overlay_heard_x += raw.data.mouse.lLastX;
+                                overlay_heard_y += raw.data.mouse.lLastY;
+                        }
+                        USHORT flags = raw.data.mouse.usButtonFlags;
+                        for (u32 i = 0; i < 5; i++) {
+                                if (flags & (1u << (2 * i))) {
+                                        overlay_hear_key(buttons[i], true);
+                                }
+                                if (flags & (2u << (2 * i))) {
+                                        overlay_hear_key(buttons[i], false);
+                                }
+                        }
+                        if (flags & RI_MOUSE_WHEEL) {
+                                overlay_heard_wheel += (SHORT)raw.data.mouse.usButtonData;
+                        }
+                } else if (read && raw.header.dwType == RIM_TYPEKEYBOARD) {
+                        overlay_raw_keys = true;
+                        overlay_hear_key(raw.data.keyboard.VKey, !(raw.data.keyboard.Flags & RI_KEY_BREAK));
+                }
+        } else if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN || message == WM_KEYUP || message == WM_SYSKEYUP) && !overlay_raw_keys) {
+                overlay_hear_key((u32)w, message == WM_KEYDOWN || message == WM_SYSKEYDOWN);
+        } else if (message == WM_CHAR) {
+                overlay_hear_typed((WCHAR)w);
+        } else if (!overlay_raw_mouse) {
+                switch (message) {
+                case WM_LBUTTONDOWN:
+                case WM_LBUTTONUP:
+                        overlay_hear_key(VK_LBUTTON, message == WM_LBUTTONDOWN);
+                        break;
+                case WM_RBUTTONDOWN:
+                case WM_RBUTTONUP:
+                        overlay_hear_key(VK_RBUTTON, message == WM_RBUTTONDOWN);
+                        break;
+                case WM_MBUTTONDOWN:
+                case WM_MBUTTONUP:
+                        overlay_hear_key(VK_MBUTTON, message == WM_MBUTTONDOWN);
+                        break;
+                case WM_XBUTTONDOWN:
+                case WM_XBUTTONUP:
+                        overlay_hear_key(GET_XBUTTON_WPARAM(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2, message == WM_XBUTTONDOWN);
+                        break;
+                case WM_MOUSEWHEEL:
+                        overlay_heard_wheel += GET_WHEEL_DELTA_WPARAM(w);
+                        break;
+                case WM_MOUSEMOVE: {
+                        POINT at = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+                        if (overlay_heard_placed) {
+                                overlay_heard_x += at.x - overlay_heard_last.x;
+                                overlay_heard_y += at.y - overlay_heard_last.y;
+                        }
+                        overlay_heard_last = at;
+                        overlay_heard_placed = true;
+                        break;
+                }
+                default:
+                        break;
+                }
+        }
+        ReleaseSRWLockExclusive(&overlay_heard_lock);
+}
+
 static LRESULT CALLBACK overlay_window_proc(HWND window, UINT message, WPARAM w, LPARAM l)
 {
         bool focused = overlay_focused();
@@ -171,6 +286,9 @@ static LRESULT CALLBACK overlay_window_proc(HWND window, UINT message, WPARAM w,
         }
         if (focused && message == WM_INPUT) {
                 return DefWindowProcW(window, message, w, l);
+        }
+        if (!focused) {
+                overlay_hear(message, w, l);
         }
         return CallWindowProcW(overlay_window_next, window, message, w, l);
 }
@@ -563,6 +681,30 @@ extern "C" void overlay_notify(const char *text, size_t size)
 extern "C" bool overlay_game_has_keys(void)
 {
         return !overlay_focused() && (!overlay_window || GetForegroundWindow() == overlay_window);
+}
+
+extern "C" u32 overlay_input(ClientKey *keys, u32 room, ClientInput *frame)
+{
+        if (!overlay_window_next) {
+                return UINT32_MAX;
+        }
+        AcquireSRWLockExclusive(&overlay_heard_lock);
+        u32 count = overlay_heard_count < room ? overlay_heard_count : room;
+        memcpy(keys, overlay_heard, count * sizeof *keys);
+        frame->wheel = overlay_heard_wheel;
+        frame->moved_x = overlay_heard_x;
+        frame->moved_y = overlay_heard_y;
+        memcpy(frame->typed, overlay_heard_typed, overlay_heard_typed_size);
+        frame->typed_size = overlay_heard_typed_size;
+        overlay_heard_count = 0;
+        overlay_heard_wheel = overlay_heard_x = overlay_heard_y = 0;
+        overlay_heard_typed_size = 0;
+        ReleaseSRWLockExclusive(&overlay_heard_lock);
+        POINT at;
+        frame->pointed = GetCursorPos(&at) && ScreenToClient(overlay_window, &at);
+        frame->x = frame->pointed ? at.x : 0;
+        frame->y = frame->pointed ? at.y : 0;
+        return count;
 }
 
 extern "C" void overlay_quit(void)

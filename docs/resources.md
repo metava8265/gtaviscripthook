@@ -97,6 +97,11 @@ The `Resource` block runs once when the resource starts.
 | `engine::onKeyUp(fn)` | Run `fn` with the key code when a key goes up |
 | `engine::isKeyDown(vk)` | Whether a key is held |
 | `engine::isKeyJustPressed(vk)` | Whether a key went down this frame |
+| `engine::isKeyJustReleased(vk)` | Whether a key came up this frame |
+| `engine::mouseWheel()` | Wheel notches this frame, away from you above zero |
+| `engine::mouseMoved()` | How far the mouse moved this frame, in its own counts |
+| `engine::mousePosition()` | The pointer in the game window in pixels, empty if unknown |
+| `engine::typedText()` | The characters typed this frame |
 | `engine::on(name, fn)` | Listen to an event |
 | `engine::once(name, fn)` | Listen to the next event only |
 | `engine::emit(name, args...)` | Send an event to every resource |
@@ -185,6 +190,11 @@ Answer an `.Export` event with `engine.answer(value)`.
 | `engine.off(id)` | Stop listening |
 | `engine.is_key_down(key)` | Whether a key is held |
 | `engine.is_key_just_pressed(key)` | Whether a key went down this frame |
+| `engine.is_key_just_released(key)` | Whether a key came up this frame |
+| `engine.mouse_wheel()` | Wheel notches this frame, away from you above zero |
+| `engine.mouse_moved()` | How far the mouse moved this frame, in its own counts |
+| `engine.mouse_position()` | The pointer in the game window in pixels, `.None` if unknown |
+| `engine.typed_text()` | The characters typed this frame |
 | `engine.emit(name, args)` | Send an event to every resource |
 | `engine.emit_to(resource, name, args)` | Send an event to one resource |
 | `engine.add_export(name)` | Let other resources call `name` |
@@ -365,7 +375,11 @@ The names are the same everywhere: PascalCase in C#, snake_case in Blood.
 
 Keys use Windows virtual-key codes, such as `0x74` for F5.
 
-Keys read as up while the F7 console has focus, or the game window is not in front.
+Mouse buttons are keys too: `0x01` left, `0x02` right, `0x04` middle, `0x05` and `0x06` the side buttons.
+
+- Keys, buttons, the wheel, mouse motion and typed text come from the messages of the game window.
+- A press shorter than a frame still counts once.
+- Keys read as up, and nothing moves or is typed, while the F7 console has focus or the game window is not in front.
 
 ### Script globals
 

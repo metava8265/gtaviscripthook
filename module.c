@@ -433,10 +433,10 @@ static wasm_trap_t *module_export_result(void *env, wasmtime_caller_t *caller, w
         return NULL;
 }
 
-static wasm_trap_t *module_keys(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+static wasm_trap_t *module_input(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
 {
         (void)count;
-        args[0].i32 = (s32)module_hand(env, caller, (u32)args[0].i32, (u32)args[1].i32, (const char *)client_keys, sizeof client_keys);
+        args[0].i32 = (s32)module_hand(env, caller, (u32)args[0].i32, (u32)args[1].i32, (const char *)&client_input, sizeof client_input);
         return NULL;
 }
 
@@ -701,7 +701,7 @@ bool module_load(Resource *resource)
                 { "notify", module_notify, 2, { WASM_I32, WASM_I32 }, 0, WASM_I32 },
                 { "keep", module_keep, 2, { WASM_I32, WASM_I64 }, 0, WASM_I32 },
                 { "kept", module_kept, 1, { WASM_I32 }, 1, WASM_I64 },
-                { "keys", module_keys, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "input", module_input, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "resource_name", module_resource_name, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "metadata", module_metadata, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "global", module_global, 5, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },

@@ -10,7 +10,8 @@
 #include <tlhelp32.h>
 
 wchar_t client_folder[520];
-u8 client_keys[32];
+ClientInput client_input;
+static u64 client_input_asked;
 #if __has_embed("ext/font/overlay.ttf")
 const u8 client_notice_face[] = {
 #embed "ext/font/overlay.ttf"
@@ -401,6 +402,58 @@ static void client_cost_frame(void)
         }
 }
 
+static void client_input_frame(void)
+{
+        ClientKey keys[256];
+        ClientInput fresh = { 0 };
+        u32 count = overlay_input(keys, sizeof keys / sizeof *keys, &fresh);
+        bool listening = count != UINT32_MAX;
+        if (!overlay_game_has_keys()) {
+                memset(&client_input, 0, sizeof client_input);
+                client_input_asked = 0;
+                return;
+        }
+        memcpy(fresh.held, client_input.held, sizeof fresh.held);
+        bool sides = false;
+        for (u32 i = 0; listening && i < count; i++) {
+                u32 at = keys[i].vk >> 3;
+                u8 bit = (u8)(1 << (keys[i].vk & 7));
+                sides = sides || (keys[i].vk >= VK_SHIFT && keys[i].vk <= VK_MENU);
+                if (keys[i].down) {
+                        fresh.pressed[at] |= client_input.held[at] & bit ? 0 : bit;
+                        fresh.held[at] |= bit;
+                } else {
+                        fresh.released[at] |= (client_input.held[at] | fresh.pressed[at]) & bit;
+                        fresh.held[at] &= (u8)~bit;
+                }
+        }
+        u64 now = GetTickCount64();
+        bool first = !client_input_asked;
+        u32 from = 0;
+        u32 to = 0;
+        if (!listening || first || now - client_input_asked >= 250) {
+                from = 1;
+                to = 255;
+                client_input_asked = now;
+        } else if (sides) {
+                from = VK_LSHIFT;
+                to = VK_RMENU + 1;
+        }
+        for (u32 vk = from; vk < to; vk++) {
+                u32 at = vk >> 3;
+                u8 bit = (u8)(1 << (vk & 7));
+                bool down = (GetAsyncKeyState((int)vk) & 0x8000) != 0;
+                if (down && !(fresh.held[at] & bit)) {
+                        fresh.pressed[at] |= first ? 0 : bit;
+                        fresh.held[at] |= bit;
+                } else if (!down && (fresh.held[at] & bit)) {
+                        fresh.released[at] |= bit;
+                        fresh.held[at] &= (u8)~bit;
+                }
+        }
+        client_input = fresh;
+}
+
 bool client_readable(uintptr_t at, size_t size)
 {
         MEMORY_BASIC_INFORMATION info;
@@ -726,11 +779,7 @@ void client_tick(void *context)
                 for (size_t i = 0; i < restart_count; i++) {
                         client_restart(restarts[i]);
                 }
-                bool keys = overlay_game_has_keys();
-                for (int vk = 1; vk < 256; vk++) {
-                        u8 bit = (u8)(1 << (vk & 7));
-                        client_keys[vk >> 3] = keys && (GetAsyncKeyState(vk) & 0x8000) ? (u8)(client_keys[vk >> 3] | bit) : (u8)(client_keys[vk >> 3] & ~bit);
-                }
+                client_input_frame();
                 client_cost_frame();
                 module_events_next_frame();
                 s64 now = (s64)GetTickCount64();

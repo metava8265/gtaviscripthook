@@ -411,9 +411,9 @@ internal static unsafe class EngineHost {
         [WasmImportLinkage]
         public static extern int ExportResult(byte* output, uint room);
 
-        [DllImport("engine", EntryPoint = "keys")]
+        [DllImport("engine", EntryPoint = "input")]
         [WasmImportLinkage]
-        public static extern int Keys(byte* output, uint room);
+        public static extern int Input(byte* output, uint room);
 
         [DllImport("engine", EntryPoint = "resource_name")]
         [WasmImportLinkage]
@@ -614,8 +614,7 @@ public static unsafe class Engine {
         private static readonly List<Action> stops = new();
         private static readonly SortedDictionary<ulong, Action<int>> keyDowns = new();
         private static readonly SortedDictionary<ulong, Action<int>> keyUps = new();
-        private static readonly byte[] keys = new byte[32];
-        private static readonly byte[] pressed = new byte[32];
+        private static readonly byte[] input = new byte[380];
         private static readonly SortedDictionary<ulong, Listener> listeners = new();
         private static readonly Dictionary<string, Func<object[], object>> exports = new();
         private static readonly SortedDictionary<int, Action<TaskEnd>> tasks = new();
@@ -1093,9 +1092,7 @@ public static unsafe class Engine {
         private static void EngineStart()
         {
                 now = NowMs();
-                fixed (byte* at = keys) {
-                        EngineHost.Keys(at, (uint)keys.Length);
-                }
+                ReadInput();
                 Guarded("The resource's start", Resource.Start);
         }
 
@@ -1105,21 +1102,15 @@ public static unsafe class Engine {
                 try {
                         now = (ulong)time;
                         Events();
-                        byte[] current = new byte[32];
-                        fixed (byte* at = current) {
-                                EngineHost.Keys(at, (uint)current.Length);
-                        }
+                        ReadInput();
                         List<(int Key, bool Down)> changes = new List<(int, bool)>();
                         for (int vk = 1; vk < 256; vk++) {
-                                bool was = (keys[vk >> 3] >> (vk & 7) & 1) != 0;
-                                bool down = (current[vk >> 3] >> (vk & 7) & 1) != 0;
-                                if (was != down) {
-                                        changes.Add((vk, down));
+                                if (InputBit(32, vk)) {
+                                        changes.Add((vk, true));
                                 }
-                        }
-                        for (int i = 0; i < 32; i++) {
-                                pressed[i] = (byte)(current[i] & ~keys[i]);
-                                keys[i] = current[i];
+                                if (InputBit(64, vk)) {
+                                        changes.Add((vk, false));
+                                }
                         }
                         foreach ((int key, bool down) in changes) {
                                 foreach (Action<int> run in new List<Action<int>>((down ? keyDowns : keyUps).Values)) {
@@ -1289,9 +1280,30 @@ public static unsafe class Engine {
                 return () => keyUps.Remove(id);
         }
 
-        public static bool IsKeyDown(int vk) => vk > 0 && vk < 256 && (keys[vk >> 3] >> (vk & 7) & 1) != 0;
+        private static void ReadInput()
+        {
+                fixed (byte* at = input) {
+                        EngineHost.Input(at, (uint)input.Length);
+                }
+        }
 
-        public static bool IsKeyJustPressed(int vk) => vk > 0 && vk < 256 && (pressed[vk >> 3] >> (vk & 7) & 1) != 0;
+        private static bool InputBit(int from, int vk) => vk > 0 && vk < 256 && (input[from + (vk >> 3)] >> (vk & 7) & 1) != 0;
+
+        private static int InputInt(int at) => BitConverter.ToInt32(input, at);
+
+        public static bool IsKeyDown(int vk) => InputBit(0, vk);
+
+        public static bool IsKeyJustReleased(int vk) => InputBit(64, vk);
+
+        public static float MouseWheel() => InputInt(96) / 120f;
+
+        public static (int X, int Y) MouseMoved() => (InputInt(100), InputInt(104));
+
+        public static (int X, int Y)? MousePosition() => InputInt(116) != 0 ? (InputInt(108), InputInt(112)) : null;
+
+        public static string TypedText() => Encoding.UTF8.GetString(input, 124, Math.Clamp(InputInt(120), 0, 256));
+
+        public static bool IsKeyJustPressed(int vk) => InputBit(32, vk);
 
         public static uint Joaat(string text)
         {
