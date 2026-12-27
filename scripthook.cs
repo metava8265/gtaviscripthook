@@ -379,6 +379,10 @@ internal static unsafe class EngineHost {
         [WasmImportLinkage]
         public static extern void NativeText(uint index, byte* text, uint size);
 
+        [DllImport("engine", EntryPoint = "native_ref")]
+        [WasmImportLinkage]
+        public static extern void NativeRef(uint index, void* data, uint size);
+
         [DllImport("engine", EntryPoint = "notify")]
         [WasmImportLinkage]
         public static extern void Notify(byte* text, uint size);
@@ -485,6 +489,19 @@ public unsafe struct NativeCall {
                 fixed (byte* at = bytes) {
                         EngineHost.NativeText(count, at, (uint)bytes.Length);
                 }
+                args[count++] = 0;
+        }
+
+        public static void Need(Any[] cells, int count, string name)
+        {
+                if (cells == null || cells.Length < count) {
+                        throw new ArgumentException(name + " needs at least " + count + " cells", name);
+                }
+        }
+
+        public void Ref(Any* cells, int cellCount)
+        {
+                EngineHost.NativeRef(count, cells, (uint)cellCount * 8);
                 args[count++] = 0;
         }
 

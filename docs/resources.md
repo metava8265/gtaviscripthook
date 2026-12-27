@@ -333,6 +333,15 @@ In C# they are the properties `Ok`, `Cancelled`, `Boolean`, `Integer`, `Wide` an
 | `_UNNAMED::_START_SCRIPT_TIMER` | `any2` | `i3` |
 | `_UNNAMED::_TEXT_BLOCK_REQUEST_ASYNC` | `any1` | `i2` |
 
+### Native buffers
+
+Some natives read or write more than 8 bytes behind one argument, such as a record of 48 bytes.
+
+- Such an argument is an array of cells, 8 bytes each: `Any (&name)[6]` in C++, `Any[]` in C# and `[u64]` in Blood.
+- The scripthook copies in the bytes the native reads, and copies back the bytes it writes.
+- A shorter array throws in C#, and a smaller buffer is refused.
+- Other pointers, such as `int *` and `Vector3 *`, work as before.
+
 ### Vectors and rotations
 
 Every SDK has `Vector2`, `Vector3` and `Quaternion`, with the game's own directions.

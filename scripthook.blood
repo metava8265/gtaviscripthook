@@ -5,6 +5,7 @@ pub extern service Host {
         fn now() -> i64 = "now";
         fn native(hash: u64, args: [u64], outs: u32, mut results: [u64]) -> i32 = "native";
         fn native_text(index: u32, text: [u8]) -> () = "native_text";
+        fn native_ref(index: u32, mut data: [u8]) -> () = "native_ref";
         fn notify(text: [u8]) -> () = "notify";
         fn emit(to: [u8], name: [u8], data: [u8]) -> i32 = "emit";
         fn next_event(mut out: [u8]) -> i32 = "next_event";
@@ -1110,6 +1111,34 @@ pub fn Call.put_entity(mut c: Call, v: Entity) {
 pub fn Call.put_vector(mut c: Call, v: Vector3) {
         c.args.push(v.x.to_bits().to_u64() | (v.y.to_bits().to_u64() << 32))
         c.args.push(v.z.to_bits().to_u64())
+}
+
+pub fn Call.put_ref(mut c: Call, mut data: [u8]) needs { Host } {
+        Host.native_ref(c.args.len().to_u32(), mut data)
+        c.args.push(0)
+}
+
+pub fn cells_bytes(cells: [u64], count: u64) -> Vec<u8> {
+        let bytes = Vec.new<u8>()
+        for i in 0..count {
+                let cell = if i < cells.len() { cells[i] } else { 0 }
+                for k in 0..8 {
+                        bytes.push(((cell >> (8 * k)) & 255).to_u8())
+                }
+        }
+        bytes
+}
+
+pub fn bytes_cells(bytes: [u8], mut cells: [u64]) {
+        for i in 0..cells.len() {
+                if 8 * i + 8 <= bytes.len() {
+                        let cell: u64 = 0
+                        for k in 0..8 {
+                                cell = cell | (bytes[8 * i + k].to_u64() << (8 * k))
+                        }
+                        cells[i] = cell
+                }
+        }
 }
 
 pub fn Call.put_text(mut c: Call, v: str) needs { Host } {

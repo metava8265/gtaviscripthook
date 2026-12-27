@@ -140,6 +140,15 @@ static char module_texts[8][1024];
 static u32 module_text_args[8];
 static u32 module_text_count;
 
+typedef struct ModuleRef {
+        u32 index;
+        u32 at;
+        u32 size;
+} ModuleRef;
+
+static ModuleRef module_refs[8];
+static u32 module_ref_count;
+
 static wasm_trap_t *module_text(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
 {
         (void)count;
@@ -158,6 +167,22 @@ static wasm_trap_t *module_text(void *env, wasmtime_caller_t *caller, wasmtime_v
         return NULL;
 }
 
+static wasm_trap_t *module_ref(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        u32 index = (u32)args[0].i32;
+        u32 at = (u32)args[1].i32;
+        u32 size = (u32)args[2].i32;
+        if (!module_text_at(env, caller, at, size) || index >= 32 || size == 0 || size > 256) {
+                return module_trap("a native's buffer was given outside the module's memory, of more than 256 bytes, or for an argument past 32");
+        }
+        if (module_ref_count == sizeof module_refs / sizeof *module_refs) {
+                return module_trap("a native call was given more buffers than it takes (8)");
+        }
+        module_refs[module_ref_count++] = (ModuleRef){ index, at, size };
+        return NULL;
+}
+
 Resource *module_running;
 
 static bool module_call(Resource *resource, const wasmtime_func_t *function, const wasmtime_val_t *args, size_t count, const char *what)
@@ -168,8 +193,10 @@ static bool module_call(Resource *resource, const wasmtime_func_t *function, con
         Resource *outer = module_running;
         module_running = resource;
         module_text_count = 0;
+        module_ref_count = 0;
         wasmtime_error_t *error = wasmtime_func_call(context, function, args, count, NULL, 0, &trap);
         module_text_count = 0;
+        module_ref_count = 0;
         module_running = outer;
         if (error || trap) {
                 module_report(resource, what, error, trap);
@@ -462,7 +489,9 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
         u32 room = (u32)args[5].i32;
         u32 written = 4 + 2 * (u32)__builtin_popcount(outs);
         u32 texts = module_text_count;
+        u32 refs = module_ref_count;
         module_text_count = 0;
+        module_ref_count = 0;
         if (!memory || hash == 0 || given > 32 || (u64)at + (u64)given * 8 > size || room < written || (u64)out + (u64)room * 8 > size) {
                 return module_trap("a native call was given its arguments or results outside the module's memory, or too little room for its results");
         }
@@ -490,8 +519,35 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
         for (u32 k = 0; k < texts; k++) {
                 texted |= module_text_args[k] < 32 ? 1u << module_text_args[k] : 0;
         }
+        size_t first = 0;
+        size_t last = sizeof module_sizes / sizeof *module_sizes;
+        while (first < last) {
+                size_t mid = first + (last - first) / 2;
+                if (module_sizes[mid].hash < hash) {
+                        first = mid + 1;
+                } else {
+                        last = mid;
+                }
+        }
+        u32 reffed = 0;
+        u32 bytes[8];
+        u32 access[8];
+        for (u32 k = 0; k < refs; k++) {
+                reffed |= 1u << module_refs[k].index;
+                bytes[k] = module_refs[k].size;
+                access[k] = 3;
+                bool sized = false;
+                for (size_t m = first; m < sizeof module_sizes / sizeof *module_sizes && module_sizes[m].hash == hash && !sized; m++) {
+                        sized = module_sizes[m].cell == module_refs[k].index;
+                        bytes[k] = sized ? module_sizes[m].bytes : bytes[k];
+                        access[k] = sized ? module_sizes[m].access : access[k];
+                }
+                if (!resource->trusted && (!sized || module_refs[k].size < bytes[k] || module_refs[k].index >= given)) {
+                        return module_trap("a native call gave a buffer where the native takes none, or one smaller than the bytes the native reads or writes there");
+                }
+        }
         for (u32 i = 0; i < given && !resource->trusted; i++) {
-                if ((module_layouts[low].pointers >> i & 1) && !((outs | texted) >> i & 1)) {
+                if ((module_layouts[low].pointers >> i & 1) && !((outs | texted | reffed) >> i & 1)) {
                         return module_trap("a native call put a value of its own where the native takes a pointer, which only the SDK fills");
                 }
                 if ((module_layouts[low].objects >> i & 1) && call[i] != 0) {
@@ -502,6 +558,14 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
                 if (module_text_args[k] < given) {
                         call[module_text_args[k]] = (u64)(uintptr_t)module_texts[k];
                 }
+        }
+        static _Alignas(16) u8 held[8][256];
+        for (u32 k = 0; k < refs; k++) {
+                memset(held[k], 0, sizeof held[k]);
+                if (access[k] & 1) {
+                        memcpy(held[k], memory + module_refs[k].at, bytes[k]);
+                }
+                call[module_refs[k].index] = (u64)(uintptr_t)held[k];
         }
         u32 used = 0;
         for (u32 i = 0; i < given; i++) {
@@ -518,6 +582,11 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
         memcpy(memory + out, returned, sizeof returned);
         for (u32 k = 0; k < used; k++) {
                 memcpy(memory + out + 32 + 16 * k, scratch[k], 16);
+        }
+        for (u32 k = 0; k < refs; k++) {
+                if (access[k] & 2) {
+                        memcpy(memory + module_refs[k].at, held[k], bytes[k]);
+                }
         }
         args[0].i32 = done;
         return NULL;
@@ -602,6 +671,7 @@ bool module_load(Resource *resource)
                 { "now", module_now, 0, { 0 }, 1, WASM_I64 },
                 { "native", module_invoke, 6, { WASM_I64, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "native_text", module_text, 3, { WASM_I32, WASM_I32, WASM_I32 }, 0, WASM_I32 },
+                { "native_ref", module_ref, 3, { WASM_I32, WASM_I32, WASM_I32 }, 0, WASM_I32 },
                 { "notify", module_notify, 2, { WASM_I32, WASM_I32 }, 0, WASM_I32 },
                 { "keep", module_keep, 2, { WASM_I32, WASM_I64 }, 0, WASM_I32 },
                 { "kept", module_kept, 1, { WASM_I32 }, 1, WASM_I64 },

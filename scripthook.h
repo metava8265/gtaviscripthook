@@ -21,6 +21,7 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("now"))) int64_t __engine_now();
         __attribute__((import_module("engine"), import_name("native"))) int32_t __engine_native(uint64_t hash, const uint64_t *args, uint32_t count, uint32_t outs, uint64_t *results, uint32_t room);
         __attribute__((import_module("engine"), import_name("native_text"))) void __engine_native_text(uint32_t index, const char *text, uint32_t size);
+        __attribute__((import_module("engine"), import_name("native_ref"))) void __engine_native_ref(uint32_t index, void *data, uint32_t size);
         __attribute__((import_module("engine"), import_name("notify"))) void __engine_notify(const char *text, uint32_t size);
         __attribute__((import_module("engine"), import_name("emit"))) int32_t __engine_emit(const char *to, uint32_t to_size, const char *name, uint32_t name_size, const char *data, uint32_t data_size);
         __attribute__((import_module("engine"), import_name("next_event"))) int32_t __engine_next_event(char *out, uint32_t room);
@@ -1324,6 +1325,12 @@ namespace engine {
                         {
                                 std::string_view given = value ? value : "";
                                 __engine_native_text(count, given.data(), (uint32_t)given.size());
+                                args[count++] = 0;
+                        }
+
+                        void ref(Any *cells, uint32_t length)
+                        {
+                                __engine_native_ref(count, cells, length * 8);
                                 args[count++] = 0;
                         }
 

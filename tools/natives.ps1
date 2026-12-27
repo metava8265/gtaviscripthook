@@ -40,7 +40,7 @@ foreach ($space in $database.PSObject.Properties) {
                 if ($null -eq $entry.return_type -or $null -eq $entry.params) {
                         continue
                 }
-                $params = @($entry.params | ForEach-Object { ,@($_.type, $_.name) })
+                $params = @($entry.params | ForEach-Object { ,@($_.type, $_.name, $(if ($null -ne $_.bytes) { [int]$_.bytes } else { 0 }), $(if ($null -ne $_.access) { [string]$_.access } else { "" })) })
                 $rows.Add([pscustomobject]@{ Space = $space.Name; Name = $entry.name; Hash = [Convert]::ToUInt64($native.Name.Substring(2), 16); Result = $entry.return_type; Params = $params; Index = $rows.Count })
         }
 }
@@ -56,13 +56,25 @@ $rows.Sort([System.Comparison[object]] {
         return $order
 })
 
+function Cells($param) {
+        if ($param[0] -eq "Any*" -and $param[2] -gt 8) {
+                return [int][Math]::Ceiling($param[2] / 8)
+        }
+        return 0
+}
+
 foreach ($row in $rows) {
         $slots = 0
         foreach ($param in $row.Params) {
                 $slots += if ($param[0] -eq "Entity" -or $param[0] -eq "Vector3") { 2 } else { 1 }
+                if ($param[2] -gt 256 -or ($param[2] -gt 0 -and -not $param[0].EndsWith("*")) -or ($param[2] -gt 0 -and @("in", "out", "inout") -notcontains $param[3])) {
+                        Write-Host ("{0} gives {1} a size of {2} bytes with access {3}, but only pointers up to 256 bytes with access in, out or inout are taken" -f $row.Name, $param[1], $param[2], $param[3])
+                        exit 1
+                }
         }
-        if ($slots -gt 32) {
-                Write-Host ("{0} takes {1} argument slots, more than the 32 a native call carries" -f $row.Name, $slots)
+        $refs = @($row.Params | Where-Object { (Cells $_) -gt 0 }).Count
+        if ($slots -gt 32 -or $refs -gt 8) {
+                Write-Host ("{0} takes {1} argument slots and {2} sized pointers, more than the 32 and 8 a native call carries" -f $row.Name, $slots, $refs)
                 exit 1
         }
 }
@@ -83,13 +95,23 @@ foreach ($row in $rows) {
         $signature = @()
         for ($i = 0; $i -lt $row.Params.Count; $i++) {
                 $type = $cppTypes[$row.Params[$i][0]]
-                $signature += $type + $(if ($type.EndsWith("*")) { "" } else { " " }) + $names[$i]
+                $cells = Cells $row.Params[$i]
+                if ($cells -gt 0) {
+                        $signature += "Any (&{0})[{1}]" -f $names[$i], $cells
+                } else {
+                        $signature += $type + $(if ($type.EndsWith("*")) { "" } else { " " }) + $names[$i]
+                }
         }
         $cpp.Add(("        inline {0} {1}({2})" -f $cppResults[$row.Result], $row.Name, ($signature -join ", ")))
         $cpp.Add("        {")
         $cpp.Add("                engine::detail::Call call;")
         for ($i = 0; $i -lt $row.Params.Count; $i++) {
-                $cpp.Add(("                call.{0}({1});" -f $(if ($outs.ContainsKey($row.Params[$i][0])) { "out" } else { "put" }), $names[$i]))
+                $cells = Cells $row.Params[$i]
+                if ($cells -gt 0) {
+                        $cpp.Add(("                call.ref({0}, {1});" -f $names[$i], $cells))
+                } else {
+                        $cpp.Add(("                call.{0}({1});" -f $(if ($outs.ContainsKey($row.Params[$i][0])) { "out" } else { "put" }), $names[$i]))
+                }
         }
         $cpp.Add(("                {0}call.{1}(0x{2:X16}ull);" -f $(if ($row.Result -eq "void") { "" } else { "return " }), $cppTakes[$row.Result], $row.Hash))
         $cpp.Add("        }")
@@ -118,15 +140,25 @@ foreach ($row in $rows) {
         $signature = @()
         for ($i = 0; $i -lt $row.Params.Count; $i++) {
                 $kind = $row.Params[$i][0]
-                $signature += "{0}{1}: {2}" -f $(if ($outs.ContainsKey($kind)) { "mut " } else { "" }), $names[$i], $bloodTypes[$kind]
+                if ((Cells $row.Params[$i]) -gt 0) {
+                        $signature += "mut {0}: [u64]" -f $names[$i]
+                } else {
+                        $signature += "{0}{1}: {2}" -f $(if ($outs.ContainsKey($kind)) { "mut " } else { "" }), $names[$i], $bloodTypes[$kind]
+                }
         }
         $returns = $bloodResults[$row.Result]
         $blood.Add(("pub fn {0}({1}){2} needs {{ engine.Host }} {{" -f $lowered, ($signature -join ", "), $(if ($returns) { " -> " + $returns } else { "" })))
         $blood.Add("        let call = engine.Call.new()")
         $taken = @()
+        $sized = @()
         for ($i = 0; $i -lt $row.Params.Count; $i++) {
                 $kind = $row.Params[$i][0]
-                if ($outs.ContainsKey($kind)) {
+                $cells = Cells $row.Params[$i]
+                if ($cells -gt 0) {
+                        $blood.Add(("        let {0}_bytes = engine.cells_bytes({0}, {1})" -f $names[$i], $cells))
+                        $blood.Add(("        call.put_ref(mut {0}_bytes)" -f $names[$i]))
+                        $sized += $names[$i]
+                } elseif ($outs.ContainsKey($kind)) {
                         $blood.Add(("        call.out_{0}({1})" -f $outs[$kind], $names[$i]))
                         $taken += ,@($outs[$kind], $names[$i])
                 } elseif ($kind -eq "const char*") {
@@ -136,6 +168,9 @@ foreach ($row in $rows) {
                 }
         }
         $blood.Add(("        call.run(0x{0:X16})" -f $row.Hash))
+        foreach ($name in $sized) {
+                $blood.Add(("        engine.bytes_cells({0}_bytes, mut {0})" -f $name))
+        }
         for ($slot = 0; $slot -lt $taken.Count; $slot++) {
                 $blood.Add(("        {0} = call.took_{1}({2})" -f $taken[$slot][1], $taken[$slot][0], $slot))
         }
@@ -154,20 +189,36 @@ foreach ($row in $rows) {
                         $cs.AddRange([string[]]@("}", ""))
                 }
                 $space = $row.Space
-                $cs.Add("public static class $space {")
+                $cs.Add("public static unsafe class $space {")
         }
         $names = Unique @($row.Params | ForEach-Object { $_[1] }) $csKeywords
         $signature = @()
+        $pinned = @()
         for ($i = 0; $i -lt $row.Params.Count; $i++) {
-                $signature += $csTypes[$row.Params[$i][0]] + " " + $names[$i]
+                $cells = Cells $row.Params[$i]
+                if ($cells -gt 0) {
+                        $signature += "Any[] " + $names[$i]
+                        $pinned += ,@($names[$i], $cells)
+                } else {
+                        $signature += $csTypes[$row.Params[$i][0]] + " " + $names[$i]
+                }
         }
         $cs.Add(("        public static {0} {1}({2})" -f $csResults[$row.Result], $row.Name, ($signature -join ", ")))
         $cs.Add("        {")
+        foreach ($pin in $pinned) {
+                $cs.Add(("                NativeCall.Need({0}, {1}, nameof({0}));" -f $pin[0], $pin[1]))
+        }
+        if ($pinned.Count -gt 0) {
+                $cs.Add(("                fixed (Any* {0}) {{" -f (($pinned | ForEach-Object { "{0}_at = {0}" -f $_[0] }) -join ", ")))
+        }
         $cs.Add("                NativeCall call = default;")
         $taken = @()
         for ($i = 0; $i -lt $row.Params.Count; $i++) {
                 $kind = $row.Params[$i][0]
-                if ($outs.ContainsKey($kind)) {
+                $cells = Cells $row.Params[$i]
+                if ($cells -gt 0) {
+                        $cs.Add(("                call.Ref({0}_at, {1});" -f $names[$i], $cells))
+                } elseif ($outs.ContainsKey($kind)) {
                         $cs.Add(("                call.Out({0});" -f $names[$i]))
                         $taken += ,@($outs[$kind], $names[$i])
                 } else {
@@ -188,6 +239,9 @@ foreach ($row in $rows) {
         if ($row.Result -ne "void" -and $taken.Count -gt 0) {
                 $cs.Add("                return result;")
         }
+        if ($pinned.Count -gt 0) {
+                $cs.Add("                }")
+        }
         $cs.Add("        }")
         $cs.Add("")
 }
@@ -199,6 +253,7 @@ if ($null -ne $space) {
 }
 
 $layout = New-Object System.Collections.Generic.List[string]
+$sizes = New-Object System.Collections.Generic.List[string]
 $layout.AddRange([string[]]@("static const struct { u64 hash; u32 cells; u32 pointers; u32 objects; } module_layouts[] = {"))
 foreach ($row in ($rows | Sort-Object Hash)) {
         $cell = 0
@@ -208,12 +263,20 @@ foreach ($row in ($rows | Sort-Object Hash)) {
                 if ($param[0].EndsWith("*") -or $param[0].EndsWith("&")) {
                         $pointers = $pointers -bor (1 -shl $cell)
                 }
+                if ((Cells $param) -gt 0) {
+                        $sizes.Add(("        {{ 0x{0:X16}ull, {1}, {2}, {3} }}," -f $row.Hash, $cell, $param[2], @{ "in" = 1; "out" = 2; "inout" = 3 }[$param[3]]))
+                }
                 if ($param[0] -eq "Any") {
                         $objects = $objects -bor (1 -shl $cell)
                 }
                 $cell += if ($param[0] -eq "Entity" -or $param[0] -eq "Vector3") { 2 } else { 1 }
         }
         $layout.Add(("        {{ 0x{0:X16}ull, {1}, 0x{2:X}u, 0x{3:X}u }}," -f $row.Hash, $cell, $pointers, $objects))
+}
+$layout.AddRange([string[]]@("};", "", "static const struct { u64 hash; u32 cell; u32 bytes; u32 access; } module_sizes[] = {"))
+$layout.AddRange([string[]]$sizes)
+if ($sizes.Count -eq 0) {
+        $layout.Add("        { 0, 0, 0, 0 },")
 }
 $layout.AddRange([string[]]@("};", ""))
 
