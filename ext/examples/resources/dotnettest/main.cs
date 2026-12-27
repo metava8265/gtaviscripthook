@@ -17,6 +17,9 @@ public static class Resource {
                         }
                 });
                 Engine.OnStop(() => Engine.Log("dotnettest stopped"));
+                ulong started = Engine.NowMs();
+                int waited = _UNNAMED._START_SCRIPT_TIMER(1, 2000, 0, 0);
+                Engine.OnTaskEnd(waited, end => Engine.Log("task wait ended with status", end.Status, "after", Engine.NowMs() - started, "ms"));
                 Engine.SetInterval(5000, () => {
                         Entity me = PLAYER.PLAYER_PED_ID();
                         Vector3 at = ENTITY.GET_ENTITY_COORDS(me, 1);

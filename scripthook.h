@@ -32,6 +32,10 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("resource_name"))) int32_t __engine_resource_name(char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("metadata"))) int32_t __engine_metadata(const char *resource, uint32_t resource_size, const char *key, uint32_t key_size, char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("global"))) int32_t __engine_global(uint32_t hash, uint32_t offset, uint32_t width, void *data, int32_t write);
+        __attribute__((import_module("engine"), import_name("task_status"))) int32_t __engine_task_status(int32_t task);
+        __attribute__((import_module("engine"), import_name("task_result"))) int32_t __engine_task_result(int32_t task, uint8_t *out, uint32_t room);
+        __attribute__((import_module("engine"), import_name("task_cancel"))) int32_t __engine_task_cancel(int32_t task);
+        __attribute__((import_module("engine"), import_name("task_free"))) void __engine_task_free(int32_t task);
 }
 
 using Any = uint64_t;
@@ -952,6 +956,47 @@ namespace engine {
                 std::string error;
         };
 
+        struct TaskEnd {
+                int32_t status = -1;
+                std::vector<uint8_t> data;
+
+                bool ok() const
+                {
+                        return status == 5;
+                }
+
+                bool cancelled() const
+                {
+                        return status == 6;
+                }
+
+                bool boolean() const
+                {
+                        return !data.empty() && data[0] != 0;
+                }
+
+                int32_t integer() const
+                {
+                        int32_t value = 0;
+                        memcpy(&value, data.data(), data.size() < sizeof value ? data.size() : sizeof value);
+                        return value;
+                }
+
+                uint64_t wide() const
+                {
+                        uint64_t value = 0;
+                        memcpy(&value, data.data(), data.size() < sizeof value ? data.size() : sizeof value);
+                        return value;
+                }
+
+                Entity entity() const
+                {
+                        Entity value;
+                        memcpy(value.words, data.data(), data.size() < sizeof value.words ? data.size() : sizeof value.words);
+                        return value;
+                }
+        };
+
         namespace detail {
                 struct Timer {
                         uint64_t at = 0;
@@ -977,6 +1022,7 @@ namespace engine {
                         uint8_t pressed[32] = {};
                         std::map<uint64_t, Listener> listeners;
                         std::map<std::string, Callable> exports;
+                        std::map<int32_t, std::function<void(const TaskEnd &)>> tasks;
                         std::string invoking;
                 };
 
@@ -1401,6 +1447,27 @@ namespace engine {
                         for (const auto &run : ticks) {
                                 guarded("An onTick handler", run);
                         }
+                        std::vector<std::pair<std::function<void(const TaskEnd &)>, TaskEnd>> ended;
+                        for (auto task = s.tasks.begin(); task != s.tasks.end();) {
+                                TaskEnd end;
+                                end.status = __engine_task_status(task->first);
+                                if (end.status >= 0 && end.status < 5) {
+                                        ++task;
+                                        continue;
+                                }
+                                if (end.status == 5) {
+                                        uint8_t data[256];
+                                        int32_t size = __engine_task_result(task->first, data, sizeof data);
+                                        end.data.assign(data, data + (size > 0 && size <= (int32_t)sizeof data ? size : 0));
+                                        end.status = size >= 0 ? 5 : -1;
+                                }
+                                __engine_task_free(task->first);
+                                ended.emplace_back(std::move(task->second), std::move(end));
+                                task = s.tasks.erase(task);
+                        }
+                        for (const auto &[run, end] : ended) {
+                                guarded("An onTaskEnd handler", [&] { run(end); });
+                        }
                         std::vector<uint64_t> due;
                         for (const auto &[id, timer] : s.timers) {
                                 if (timer.at <= now) {
@@ -1483,6 +1550,20 @@ namespace engine {
         inline bool offTick(uint64_t id)
         {
                 return detail::state().ticks.erase(id) > 0;
+        }
+
+        inline bool onTaskEnd(int32_t task, std::function<void(const TaskEnd &)> run)
+        {
+                if (task <= 0) {
+                        return false;
+                }
+                detail::state().tasks[task] = std::move(run);
+                return true;
+        }
+
+        inline bool cancelTask(int32_t task)
+        {
+                return __engine_task_cancel(task) != 0;
         }
 
         inline uint32_t joaat(std::string_view text)

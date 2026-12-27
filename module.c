@@ -514,12 +514,45 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
                 used++;
         }
         u64 returned[4] = { 0, 0, 0, 0 };
-        bool done = natives_call(hash, call, given, returned);
+        bool done = natives_is_async(hash) ? natives_task_start(resource, hash, call, given, returned) : natives_call(hash, call, given, returned);
         memcpy(memory + out, returned, sizeof returned);
         for (u32 k = 0; k < used; k++) {
                 memcpy(memory + out + 32 + 16 * k, scratch[k], 16);
         }
         args[0].i32 = done;
+        return NULL;
+}
+
+static wasm_trap_t *module_task_status(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)caller;
+        (void)count;
+        args[0].i32 = natives_task_status(env, args[0].i32);
+        return NULL;
+}
+
+static wasm_trap_t *module_task_result(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        u8 result[256];
+        s32 size = natives_task_result(env, args[0].i32, result, sizeof result);
+        args[0].i32 = size >= 0 ? (s32)module_hand(env, caller, (u32)args[1].i32, (u32)args[2].i32, (const char *)result, (u32)size) : -1;
+        return NULL;
+}
+
+static wasm_trap_t *module_task_cancel(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)caller;
+        (void)count;
+        args[0].i32 = natives_task_cancel(env, args[0].i32);
+        return NULL;
+}
+
+static wasm_trap_t *module_task_free(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)caller;
+        (void)count;
+        natives_task_free(env, args[0].i32);
         return NULL;
 }
 
@@ -582,6 +615,10 @@ bool module_load(Resource *resource)
                 { "export_args", module_export_args, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "export_return", module_export_return, 3, { WASM_I32, WASM_I32, WASM_I32 }, 0, WASM_I32 },
                 { "export_result", module_export_result, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "task_status", module_task_status, 1, { WASM_I32 }, 1, WASM_I32 },
+                { "task_result", module_task_result, 3, { WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "task_cancel", module_task_cancel, 1, { WASM_I32 }, 1, WASM_I32 },
+                { "task_free", module_task_free, 1, { WASM_I32 }, 0, WASM_I32 },
         };
         static wasm_functype_t *types[sizeof imports / sizeof *imports];
         resource->store = wasmtime_store_new(module_engine, NULL, NULL);
@@ -669,6 +706,7 @@ void module_free(Resource *resource)
         if (resource->loaded && !resource->faulted && resource->stops) {
                 module_call(resource, &resource->stop, NULL, 0, "its stop");
         }
+        natives_tasks_drop(resource);
         if (resource->linker) {
                 wasmtime_linker_delete(resource->linker);
         }

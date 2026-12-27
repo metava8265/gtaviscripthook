@@ -106,6 +106,8 @@ The `Resource` block runs once when the resource starts.
 | `engine::getCurrentResourceName()` | The folder name of this resource |
 | `engine::getResourceMetadata(resource, key)` | A `resource.ini` value, empty if missing |
 | `engine::getInvokingResource()` | The resource that sent the event |
+| `engine::onTaskEnd(task, fn)` | Run `fn` with a `TaskEnd` when a task ends, see [Async natives](#async-natives) |
+| `engine::cancelTask(task)` | Ask the game to cancel a task |
 
 `on` and `once` return a function that stops listening.
 
@@ -158,6 +160,7 @@ Natives are lower case, such as `player.player_ped_id()`.
 | `.Export` | An export was called *(`name`, `args`, `caller`)* |
 | `.KeyDown` | A key went down *(`key`)* |
 | `.KeyUp` | A key went up *(`key`)* |
+| `.TaskEnd` | A watched task ended *(`task`, `status`, `data`)* |
 | `.Stop` | The resource is stopping |
 
 Answer an `.Export` event with `engine.answer(value)`.
@@ -189,6 +192,12 @@ Answer an `.Export` event with `engine.answer(value)`.
 | `engine.get_current_resource_name()` | The folder name of this resource |
 | `engine.get_resource_metadata(resource, key)` | A `resource.ini` value, `.None` if missing |
 | `engine.get_invoking_resource()` | The resource that sent the event |
+| `engine.watch_task(task)` | A `.TaskEnd` event when the task ends |
+| `engine.cancel_task(task)` | Ask the game to cancel a task |
+| `engine.task_bool(data)` | A task result as a boolean |
+| `engine.task_int(data)` | A task result as an `i32` |
+| `engine.task_wide(data)` | A task result as a `u64` |
+| `engine.task_entity(data)` | A task result as an `Entity` |
 
 `Answer` has `ok`, `value`, and a `code` and `message` when `ok` is false.
 
@@ -246,6 +255,83 @@ __attribute__((export_name("__engine_tick"))) void engine_tick(int64_t now) { }
 ```
 
 See [hooktest](../ext/examples/resources/hooktest/main.c) for natives from C.
+
+### Async natives
+
+Some natives start a game task that ends frames later, such as `REQUEST_MODEL_ASYNC`.
+
+- Such a native returns a task number, or `0` when the task could not start.
+- The scripthook makes the cancellation token and names the task type itself.
+- Pass `0` for those two arguments, listed below.
+- `onTaskEnd` runs once, with the status and the result.
+- Status `5` is done, `6` is cancelled, `7` is faulted and `-1` means the task is gone.
+- A resource holds up to 256 tasks, and the rest are refused.
+- The tasks of a resource are let go when it stops, and cancelled if they are still running.
+
+```cpp
+uint64_t started = engine::nowMs();
+int waited = _UNNAMED::_START_SCRIPT_TIMER(1, 2000, 0, 0);
+engine::onTaskEnd(waited, [started](const engine::TaskEnd &end) {
+        engine::log("task wait ended with status", end.status, "after", engine::nowMs() - started, "ms");
+});
+```
+
+`TaskEnd` reads the result with `boolean()`, `integer()`, `wide()` or `entity()`, by what the native makes.
+
+In C# they are the properties `Ok`, `Cancelled`, `Boolean`, `Integer`, `Wide` and `Entity`.
+
+| Native | Token | Task type |
+| --- | --- | --- |
+| `AUDIO::_CREATE_ASYNC_PED_INSIDE_VEHICLE` | `any6` | `i7` |
+| `OBJECT::VI_CREATE_OBJECT_ASYNC` | `any8` | `i9` |
+| `PED::CREATE_PED_ASYNC_V4` | `any9` | `i10` |
+| `PED::CREATE_PED` | second cell of `entity9` | `i10` |
+| `PED::VI_CREATE_PED_ASYNC` | second cell of `entity10` | `i11` |
+| `PED::_CREATE_PED_POPULATION_SET` | `any9` | `i10` |
+| `PED::_CREATE_PED` | `any9` | `i10` |
+| `PLAYER::_LOAD_SCRIPT_MODULE_ASYNC` | `any0` | `i1` |
+| `PLAYER::_REQUEST_OUTFIT_FOR_BODY_TYPE_FROM_KIT` | `any4` | `i5` |
+| `PLAYER::_REQUEST_OUTFIT_FOR_PED_FROM_KIT` | `any3` | `i4` |
+| `PLAYER::_REQUEST_OUTFIT_FROM_MODEL` | `any2` | `i3` |
+| `PLAYER::_REQUEST_OUTFIT_FROM_PED` | `any2` | `i3` |
+| `PLAYER::_REQUEST_OUTFIT_HASH_FOR_BODY_TYPE` | `any3` | `i4` |
+| `PLAYER::_REQUEST_OUTFIT_NAMED` | `any1` | `i2` |
+| `VEHICLE::SELECT_WORLD_EVENT_ASYNC` | `any1` | `i2` |
+| `VEHICLE::VI_CREATE_VEHICLE_ASYNC` | `any12` | `i13` |
+| `WEAPON::VI_CREATE_WORLD_ITEM_ASYNC` | `any18` | `i19` |
+| `WEAPON::VI_GIVE_ITEM_TO_PED_ASYNC` | `any7` | `i8` |
+| `_UNNAMED::BUILD_DYNAMIC_OUTFIT_ASYNC` | `any5` | `i6` |
+| `_UNNAMED::BUILD_DYNAMIC_OUTFIT_WITH_ITEMS_ASYNC` | `any4` | `i5` |
+| `_UNNAMED::CLONE_PED` | `any5` | `i6` |
+| `_UNNAMED::CREATE_COMPLETED_TRUE_TASK_WITH_RESERVED_ARGS` | `any3` | `i4` |
+| `_UNNAMED::CREATE_CONTEXT_PED_ASYNC` | `p5` | `p6` |
+| `_UNNAMED::CREATE_CONTEXT_VEHICLE_ASYNC` | `p5` | `p6` |
+| `_UNNAMED::CREATE_OBJECT` | `p8` | `p9` |
+| `_UNNAMED::GET_VEHICLE_RATINGS_ASYNC` | `any4` | `i5` |
+| `_UNNAMED::GIVE_LOADOUT_TO_PED` | `any3` | `i4` |
+| `_UNNAMED::QUEUE_KEYED_NETWORK_REQUEST_ASYNC` | `any2` | `i3` |
+| `_UNNAMED::QUEUE_SCOPED_DESCRIPTOR_REQUEST_ASYNC` | `any2` | `i3` |
+| `_UNNAMED::REQUEST_DYNAMIC_OUTFIT_FROM_ITEM_ASYNC` | `any1` | `i2` |
+| `_UNNAMED::REQUEST_KEYED_STREAMING_RESOURCE_ASYNC` | `any1` | `i2` |
+| `_UNNAMED::REQUEST_MODEL_ASYNC` | `any1` | `i2` |
+| `_UNNAMED::WAIT_FOR_SCRIPT_OWNED_OPERATION_ASYNC` | `any1` | `i2` |
+| `_UNNAMED::_ADD_INVENTORY_ITEM_TO_PED` | `any2` | `i3` |
+| `_UNNAMED::_CHANGE_PLAYER_PERSCHAR_ASYNC` | `any4` | `i5` |
+| `_UNNAMED::_CLONE_PED_ASYNC` | `any5` | `i6` |
+| `_UNNAMED::_CREATE_KIT_OBJECT_ASYNC` | `p6` | `p7` |
+| `_UNNAMED::_CREATE_PICKUP_OBJECT_ASYNC` | `any14` | `i15` |
+| `_UNNAMED::_CREATE_VEHICLE_ASYNC` | `p5` | `p6` |
+| `_UNNAMED::_FIND_BEST_RESPAWN_POINT_ASYNC` | `p6` | `p7` |
+| `_UNNAMED::_FORCE_POPULATION_REFRESH_AT_COORDS_TASK` | `any2` | `i3` |
+| `_UNNAMED::_FORCE_POPULATION_REFRESH_TASK` | `any1` | `i2` |
+| `_UNNAMED::_FORCE_SPAWN_PERSCHAR_ASYNC` | `any1` | `i2` |
+| `_UNNAMED::_INVENTORY_LOOKUP_ITEMS_ASYNC` | `any4` | `i5` |
+| `_UNNAMED::_REQUEST_NAMED_PTFX_ASSET_ASYNC` | `any1` | `i2` |
+| `_UNNAMED::_REQUEST_TEXTURE_DICTS_ASYNC` | `any1` | `i2` |
+| `_UNNAMED::_SAVEGAME_AWAIT_PERSCHAR` | `any2` | `i3` |
+| `_UNNAMED::_SAVEGAME_WAIT_FOR_PLAYER_PERSCHAR` | `any1` | `i2` |
+| `_UNNAMED::_START_SCRIPT_TIMER` | `any2` | `i3` |
+| `_UNNAMED::_TEXT_BLOCK_REQUEST_ASYNC` | `any1` | `i2` |
 
 ### Vectors and rotations
 

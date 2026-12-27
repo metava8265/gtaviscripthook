@@ -26,6 +26,37 @@ typedef void (*NativeHandler)(NativeContext *context);
 typedef bool (*NativeThreadActive)(const u8 *thread);
 typedef void (*NativeUnlock)(uintptr_t lock);
 
+typedef struct NativeTaskKind {
+        u32 local;
+        u64 hash;
+        bool boxed;
+} NativeTaskKind;
+
+typedef struct NativeAsync {
+        u64 hash;
+        u8 cells;
+        u8 kind;
+} NativeAsync;
+
+typedef struct NativeTask {
+        Resource *owner;
+        u8 *heap;
+        u32 handle;
+        u32 source;
+        u32 generation;
+        s32 status;
+        u32 size;
+        bool used;
+        u8 kind;
+        u8 result[256];
+} NativeTask;
+
+typedef struct NativeCheck {
+        u32 rva;
+        u32 size;
+        const u8 *bytes;
+} NativeCheck;
+
 _Static_assert(sizeof(NativeContext) == 0x18 && sizeof(NativeThreadRow) == 0x10 && offsetof(NativeHolder, thread) == 0x8, "the native call context, thread rows and thread holder match the game layouts");
 
 static u64 natives_hashes[0x4000];
@@ -41,6 +72,81 @@ static u8 *natives_own_spare;
 static u32 natives_own_tried;
 static bool natives_own_warned;
 static u32 natives_tls_index = UINT32_MAX;
+static bool natives_tasks_known;
+static u32 natives_image_size;
+static NativeTask natives_tasks[1024];
+static bool natives_kinds_warned[15];
+
+static const NativeTaskKind natives_task_kinds[15] = {
+        { 0, 0, false },
+        { 1262, 0x4EA3FF3F5A0CAF96, false },
+        { 2244, 0x8DD851918FCDCCA4, false },
+        { 2382, 0x95DDB4E119F8EBDA, false },
+        { 3497, 0xDCC858896274F316, false },
+        { 250, 0x0EFD369D4DAFE808, false },
+        { 2783, 0xAF22FD63D109E336, false },
+        { 3968, 0xFB5F29C7C0D2C90F, false },
+        { 1303, 0x50C400F33D4A0D55, false },
+        { 1443, 0x5A67CA801EB43EC7, false },
+        { 2810, 0xB160382E3F59FF92, false },
+        { 1078, 0x425FEA071C340970, false },
+        { 1527, 0x6007D40C464E0F4D, true },
+        { 2332, 0x933BFF3079EBBDE0, true },
+        { 3951, 0xFA79A6BDE113B2DC, true },
+};
+
+static const NativeAsync natives_async[] = {
+        { 0x0565F19B487129C6, 12, 8 },
+        { 0x0D705C30D6E46F42, 5, 7 },
+        { 0x0DD97259FFBCB442, 3, 0 },
+        { 0x2871A7B6560A108E, 12, 8 },
+        { 0x28C06A9D385C0DAE, 7, 6 },
+        { 0x369B62E9F091CA37, 20, 11 },
+        { 0x38DF8677F06E106C, 8, 9 },
+        { 0x3917CCB414B4228D, 6, 7 },
+        { 0x42687BA33EC86A16, 3, 1 },
+        { 0x5E25DF8A99A4AFA9, 16, 9 },
+        { 0x60C8B2411C930723, 5, 1 },
+        { 0x61AFCD525911DC6C, 4, 0 },
+        { 0x62D7F2A8EC299D67, 10, 9 },
+        { 0x6321D48241F15CF0, 4, 1 },
+        { 0x6616897E9C93C20C, 3, 1 },
+        { 0x6938061DC7C7076C, 4, 8 },
+        { 0x7C6958A17E7DE0FA, 3, 0 },
+        { 0x7CB2C44217AD78A0, 3, 6 },
+        { 0x8028290CFD9E5C58, 8, 8 },
+        { 0x84FAC91ED5FE7B56, 14, 8 },
+        { 0x8D383C0A47FA2ECC, 5, 0 },
+        { 0x8D3BF9249A7145EE, 3, 4 },
+        { 0x9E4F889A82485E21, 3, 7 },
+        { 0x9F27CDC3B3F9CCBF, 2, 1 },
+        { 0xA0A1CFBB9A79C349, 6, 5 },
+        { 0xA490361132B4E30A, 6, 6 },
+        { 0xAAB1DA038E5C18C0, 6, 7 },
+        { 0xAACEC5D9D51B3526, 3, 0 },
+        { 0xAC4EF8F92E5C040C, 5, 7 },
+        { 0xB5D931480F975EE7, 11, 9 },
+        { 0xB776F68AB1521E6B, 4, 1 },
+        { 0xBAE974AEF471004C, 8, 10 },
+        { 0xBD5AB7AE2F0DABE6, 3, 3 },
+        { 0xC1D326E309B1F532, 3, 1 },
+        { 0xC362C39E29C959CE, 8, 14 },
+        { 0xC3A8018F37C83A00, 13, 8 },
+        { 0xC66E5C39D8F38065, 9, 8 },
+        { 0xCAC8B3FE410DB19E, 6, 2 },
+        { 0xCB938A84ADA7AA53, 5, 6 },
+        { 0xCF902F3C2A90438D, 12, 8 },
+        { 0xD4FDD90280068F62, 7, 12 },
+        { 0xD726B338CE1546BF, 8, 10 },
+        { 0xDA34BB10F77B476C, 3, 13 },
+        { 0xDD0A6164C4CC9BD9, 5, 1 },
+        { 0xDE519674CF96B70D, 8, 8 },
+        { 0xE964952958DEF7B3, 14, 10 },
+        { 0xEEE1A7927BDBDDFD, 6, 2 },
+        { 0xF5232E6708E87849, 4, 7 },
+        { 0xF6B90B9A3B4F8493, 10, 2 },
+        { 0xF6BF758C39719D5A, 8, 8 },
+};
 
 static bool natives_matches(uintptr_t at, const short *pattern, size_t count)
 {
@@ -231,6 +337,46 @@ bool natives_install(uintptr_t base)
         natives_globals_known = memcmp((const void *)(base + 0x3E09589), global_init, sizeof global_init) == 0 && memcmp((const void *)(base + 0x3DE8694), global_address, sizeof global_address) == 0 && memcmp((const void *)(base + 0x52FFC50), program_lookup, sizeof program_lookup) == 0;
         if (!natives_globals_known) {
                 client_log(LOG_WARN, "The game script program code isn't where build 930.048.020 has it, so script globals can't be read or written");
+        }
+        static const u8 object_new[] = { 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8D, 0x5C, 0x24, 0x28, 0x48, 0x89, 0xCE, 0x48, 0x89, 0xD7, 0x48, 0x89, 0xD1, 0x4C, 0x8D, 0x44, 0x24, 0x20 };
+        static const u8 handle_take[] = { 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x49, 0x89, 0xCA };
+        static const u8 handle_give[] = { 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x85, 0xD2, 0x0F, 0x89, 0xF0, 0x01, 0x00, 0x00 };
+        static const u8 lock_take[] = { 0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x8B, 0x69, 0x1C, 0x48, 0x8B, 0x19 };
+        static const u8 lock_give[] = { 0x48, 0x8B, 0x01, 0xFF, 0x49, 0x10, 0x75, 0x2A, 0x49, 0xB8, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF };
+        static const u8 task_release[] = { 0x4C, 0x8D, 0x3D, 0xA1, 0xC5, 0xE2, 0x09, 0xBF, 0x88, 0x00, 0x00, 0x00, 0x49, 0x8B, 0x04, 0x24, 0x4C, 0x8D, 0xB0, 0x58, 0x14, 0x00, 0x00, 0x49, 0x63, 0x06, 0x49, 0x03, 0xBC, 0xC7, 0xB8, 0x00, 0x00, 0x00, 0x48, 0x89, 0xF9, 0xE8, 0x3E, 0xD5, 0x26, 0xFF, 0x8B, 0x05, 0x24, 0x15, 0x07, 0x06, 0x49, 0x8B, 0x04, 0xC4, 0x80, 0xB8, 0x08, 0x00, 0x00, 0x00, 0x00, 0x0F, 0x84, 0x83, 0x00, 0x00, 0x00, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x00, 0x48, 0x8B, 0x88, 0x70, 0x14, 0x00, 0x00, 0x49, 0x63, 0x06, 0x48, 0x81, 0xC1, 0x88, 0x15, 0x00, 0x00, 0x89, 0xF2, 0x49, 0x8B, 0x84, 0xC7, 0xB8, 0x00, 0x00, 0x00, 0x44, 0x8A, 0x80, 0x81, 0x00, 0x00, 0x00, 0x41, 0x80, 0xE0, 0x01, 0xE8, 0x30, 0x16, 0xE8, 0xFF, 0x48, 0x89, 0xF9, 0xE8, 0x58, 0x64, 0x00, 0x04 };
+        static const u8 holding_handle[] = { 0x48, 0x8B, 0xB8, 0x70, 0x14, 0x00, 0x00, 0x48, 0x8D, 0x8F, 0x08, 0x16, 0x00, 0x00, 0xE8, 0x00, 0xA6, 0x54, 0x00, 0x3B, 0x87, 0x18, 0x16, 0x00, 0x00, 0x75, 0x01, 0xCC, 0x8B, 0x8F, 0xD0, 0x17, 0x00, 0x00, 0xC1, 0xE0, 0x04, 0xC1, 0xE1, 0x1C, 0x09, 0xC8, 0x0D, 0x02, 0x00, 0x00, 0x80 };
+        static const u8 source_type[] = { 0xC7, 0x44, 0x24, 0x60, 0x3C, 0x00, 0x00, 0x80, 0xC7, 0x44, 0x24, 0x58, 0x81, 0x20, 0x0C, 0x00, 0xC7, 0x44, 0x24, 0x28, 0x09, 0x00, 0x00, 0x00, 0x48, 0x89, 0x4C, 0x24, 0x68, 0x48, 0x89, 0x54, 0x24, 0x48, 0x48, 0xBA, 0x04, 0x9E, 0x68, 0x27, 0x7B, 0xE2, 0xD5, 0x26, 0x48, 0x89, 0x74, 0x24, 0x40, 0x48, 0x89, 0x01, 0x48, 0x8D, 0x0D, 0xD3, 0xAA, 0xAD, 0x05, 0x66, 0x44, 0x89, 0x44, 0x24, 0x50, 0x48, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x8D, 0x0D, 0x01, 0x68, 0xDD, 0x06, 0x41, 0xB8, 0x5D, 0x25, 0x14, 0x9A };
+        static const u8 source_make[] = { 0x48, 0x8D, 0x05, 0x58, 0x23, 0x52, 0xFB, 0x45, 0x31, 0xFF, 0xBD, 0x01, 0x00, 0x00, 0x00, 0x48, 0x8D, 0x0D, 0xE9, 0xDC, 0xB0, 0x03, 0xBA, 0xE0, 0x2C, 0x7C, 0x9B };
+        static const u8 source_dispose[] = { 0x48, 0x8D, 0x05, 0x6B, 0x5D, 0x12, 0xFB, 0x48, 0x8D, 0x0D, 0xC4, 0xDC, 0xB0, 0x03, 0xBA, 0x7B, 0x9E, 0x9B, 0x1A };
+        static const u8 source_cancel[] = { 0x48, 0x8D, 0x05, 0xAF, 0xA2, 0xA4, 0xFB, 0x48, 0x8D, 0x0D, 0xE8, 0xDC, 0xB0, 0x03, 0xBA, 0x0E, 0x31, 0x96, 0x6E };
+        static const u8 task_status[] = { 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x49, 0x08, 0x48, 0x8B, 0x00, 0x0F, 0xB6, 0x40, 0x12, 0x48, 0x89, 0x01, 0xC3 };
+        static const u8 task_result[] = { 0x48, 0x8B, 0x01, 0x41, 0xBA, 0x01, 0x00, 0x00, 0x00, 0x4C, 0x8D, 0x59, 0x18, 0x44, 0x8A, 0x48, 0x72, 0xC4, 0x42, 0xB1, 0xF7, 0xD2, 0x41, 0x80, 0xF9, 0x03, 0x45, 0x0F, 0xB6, 0xCA, 0x41, 0xBA, 0x10, 0x00, 0x00, 0x00, 0x4D, 0x0F, 0x45, 0xD1, 0x44, 0x8B, 0x48, 0x70, 0x0F, 0xB6, 0x40, 0x73, 0x4A, 0x8D, 0x4C, 0x11, 0x18, 0x41, 0x29, 0xCB, 0x41, 0x29, 0xC1, 0x41, 0x0F, 0xB7, 0xC1 };
+        static const u8 task_type[] = { 0x48, 0x8B, 0x00, 0x48, 0x8B, 0x88, 0x78, 0x14, 0x00, 0x00, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x20, 0x85, 0xDB, 0x0F, 0x88, 0xE4, 0x02, 0x00, 0x00, 0x48, 0x8B, 0x88, 0x48, 0x01, 0x00, 0x00, 0x8B, 0x90, 0x44, 0x01, 0x00, 0x00 };
+        static const u8 task_own_type[] = { 0x0F, 0xBA, 0xE3, 0x1E, 0x72, 0x64, 0x81, 0xE3, 0xFF, 0xFF, 0xFF, 0x3F, 0x48, 0x8D, 0x0D, 0x9F, 0x65, 0x29, 0x09, 0x48, 0x89, 0xD8, 0x48, 0xC1, 0xE0, 0x07, 0x48, 0x8D, 0x04, 0xD8 };
+        static const NativeCheck task_checks[] = {
+                { 0x7CD470, sizeof object_new, object_new },
+                { 0x18681E0, sizeof handle_take, handle_take },
+                { 0xC18C80, sizeof handle_give, handle_give },
+                { 0x4B40, sizeof lock_take, lock_take },
+                { 0x4D9DAB0, sizeof lock_give, lock_give },
+                { 0xD975D8, sizeof task_release, task_release },
+                { 0x131DBCD, sizeof holding_handle, holding_handle },
+                { 0x3DEF442, sizeof source_type, source_type },
+                { 0x5DBC251, sizeof source_make, source_make },
+                { 0x5DBC29E, sizeof source_dispose, source_dispose },
+                { 0x5DBC2DA, sizeof source_cancel, source_cancel },
+                { 0x3DF4E30, sizeof task_status, task_status },
+                { 0xBCCB60, sizeof task_result, task_result },
+                { 0x192D402, sizeof task_type, task_type },
+                { 0x192D6FE, sizeof task_own_type, task_own_type },
+        };
+        natives_tasks_known = natives_globals_known;
+        for (size_t i = 0; i < sizeof task_checks / sizeof *task_checks && natives_tasks_known; i++) {
+                natives_tasks_known = memcmp((const void *)(base + task_checks[i].rva), task_checks[i].bytes, task_checks[i].size) == 0;
+        }
+        natives_image_size = image_size;
+        if (!natives_tasks_known) {
+                client_log(LOG_WARN, "The game task code isn't where build 930.048.020 has it, so async natives can't be called");
         }
         return natives_count > 0;
 }
@@ -442,7 +588,176 @@ void natives_thread_start(void)
         }
 }
 
-bool natives_call(u64 hash, u64 *args, u32 count, u64 results[4])
+static const NativeAsync *natives_async_of(u64 hash)
+{
+        size_t low = 0;
+        size_t high = sizeof natives_async / sizeof *natives_async;
+        while (low < high) {
+                size_t mid = low + (high - low) / 2;
+                if (natives_async[mid].hash < hash) {
+                        low = mid + 1;
+                } else {
+                        high = mid;
+                }
+        }
+        return low < sizeof natives_async / sizeof *natives_async && natives_async[low].hash == hash ? &natives_async[low] : NULL;
+}
+
+bool natives_is_async(u64 hash)
+{
+        return natives_async_of(hash) != NULL;
+}
+
+static uintptr_t natives_object(const u8 *heap, u32 handle)
+{
+        const u8 *block = heap + 0x1588 + (size_t)(handle & 0xF) * 0x40;
+        const u8 *slots = *(const u8 *const *)(block + 0x8);
+        u64 slot = *(const u64 *)(slots + (size_t)(handle >> 4 & 0xFFFF) * *(const u32 *)(block + 0x14));
+        return (uintptr_t)(slot & 0x00FFFFFFFFFFFFFF);
+}
+
+static u32 natives_hold(u8 *heap, uintptr_t object)
+{
+        u8 *block = heap + 0x1608;
+        uintptr_t at = object;
+        u32 index = ((u32 (*)(u8 *, uintptr_t *, u32))(natives_base + 0x18681E0))(block, &at, 0);
+        if (index >= *(const u32 *)(block + 0x10)) {
+                return 0;
+        }
+        return 0x80000000u | *(const u32 *)(heap + 0x17D0) << 28 | index << 4 | 2;
+}
+
+static void natives_let_go(u8 *heap, u32 handle)
+{
+        uintptr_t block = natives_block();
+        u8 *state = *(u8 **)(natives_base + 0xABC3C38 + (size_t)*(const s32 *)(block + 0x1458) * 8);
+        ((void (*)(u8 *))(natives_base + 0x4B40))(state + 0x88);
+        ((void (*)(u8 *, u32, u32))(natives_base + 0xC18C80))(heap + 0x1588, handle, state[0x81] & 1);
+        ((NativeUnlock)(natives_base + 0x4D9DAB0))((uintptr_t)(state + 0x88));
+}
+
+static bool natives_method(u32 rva, uintptr_t object)
+{
+        u64 cell = object;
+        u64 none[4] = { 0, 0, 0, 0 };
+        NativeContext context = { .args = &cell, .results = none, .count = 1, .kind = 0 };
+        return natives_guarded(natives_base + rva, &context);
+}
+
+static s32 natives_kind_find(u8 *program, u8 kind)
+{
+        u8 *library = ((u8 *(*)(u32))(natives_base + 0x52FFC50))(0x48391B87);
+        u32 rows = *(const u32 *)(program + 0x144);
+        const u8 *row = *(const u8 *const *)(program + 0x148);
+        for (u32 i = 0; library && row && i < rows && i < 256; i++, row += 24) {
+                if (*(u8 *const *)row != library) {
+                        continue;
+                }
+                u32 first = *(const u32 *)(row + 0x10);
+                u32 end = *(const u32 *)(row + 0x14);
+                u32 local = natives_task_kinds[kind].local;
+                const u8 *type = end > first && local < end - first ? *(const u8 *const *)(library + 0x30) + (size_t)local * 136 : NULL;
+                if (!type || *(const s32 *)(type + 0x6C) < 0 || *(const u64 *)(type + 0x10) != natives_task_kinds[kind].hash) {
+                        return -1;
+                }
+                return (s32)(first + local);
+        }
+        return -1;
+}
+
+static s32 natives_kind_index(NativeHolder *holder, u8 kind)
+{
+        if (kind == 0) {
+                return (s32)0x8000002E;
+        }
+        u8 *program = ((u8 *(*)(NativeHolder *))(*(const uintptr_t *const *)holder)[4])(holder);
+        s32 index = program ? natives_kind_find(program, kind) : -1;
+        if (index < 0 && !natives_kinds_warned[kind]) {
+                natives_kinds_warned[kind] = true;
+                client_log(LOG_WARN, "The game script program the scripthook runs in can't name task type %u, so the async natives that make it are refused", kind);
+        }
+        return index;
+}
+
+static void natives_task_drop(NativeTask *task)
+{
+        __try {
+                uintptr_t source = task->source ? natives_object(task->heap, task->source) : 0;
+                if (source && task->status < 5) {
+                        natives_method(0x1806590, source);
+                }
+                if (source) {
+                        natives_method(0xEE2010, source);
+                }
+                if (task->source) {
+                        natives_let_go(task->heap, task->source);
+                }
+                if (task->handle) {
+                        natives_let_go(task->heap, task->handle);
+                }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+                client_log(LOG_ERROR, "Letting go of a game task faulted");
+        }
+        u32 generation = task->generation;
+        memset(task, 0, sizeof *task);
+        task->generation = generation;
+}
+
+static bool natives_task_prepare(NativeHolder *holder, const NativeAsync *async, u64 *args, NativeTask *task)
+{
+        s32 index = holder ? natives_kind_index(holder, async->kind) : -1;
+        if (index == -1) {
+                return false;
+        }
+        uintptr_t block = natives_block();
+        task->heap = *(u8 **)(block + 0x1470);
+        uintptr_t object = 0;
+        ((void (*)(uintptr_t *, uintptr_t))(natives_base + 0x7CD470))(&object, natives_base + 0xABC3CB0 + 60 * 136);
+        task->source = object ? natives_hold(task->heap, object) : 0;
+        if (!task->source || !natives_method(0x12DE5B0, natives_object(task->heap, task->source))) {
+                return false;
+        }
+        args[async->cells - 2] = natives_object(task->heap, task->source);
+        args[async->cells - 1] = (u64)(u32)index;
+        return true;
+}
+
+static s32 natives_task_read(const NativeTask *task, uintptr_t at, u8 *out, u32 room, u32 *size)
+{
+        const u8 *type = *(const u8 *const *)at;
+        u8 align = type[0x72];
+        u32 place = align != 3 ? (u8)(1ull << (align & 63)) : 0x10;
+        u32 held = (u16)(*(const u32 *)(type + 0x70) - type[0x73]);
+        const u8 *from = (const u8 *)at + 0x18 + place;
+        u32 length = held > place ? held - place : 0;
+        if (natives_task_kinds[task->kind].boxed) {
+                uintptr_t object = *(const uintptr_t *)from;
+                length = object ? *(const u16 *)(*(const u8 *const *)object + 0x70) : 0;
+                from = object ? (const u8 *)object + 8 : NULL;
+        }
+        length = length < room ? length : room;
+        if (from && length) {
+                memcpy(out, from, length);
+        }
+        *size = length;
+        return *(const u8 *)(at + 0x12);
+}
+
+static void natives_task_adopt(NativeTask *task, uintptr_t at)
+{
+        if (!at) {
+                task->status = -1;
+                return;
+        }
+        if (at >= natives_base && at < natives_base + natives_image_size) {
+                task->status = natives_task_read(task, at, task->result, sizeof task->result, &task->size);
+                return;
+        }
+        task->handle = natives_hold(task->heap, at);
+        task->status = 0;
+}
+
+static bool natives_run(u64 hash, u64 *args, u32 count, u64 results[4], const NativeAsync *async, NativeTask *task)
 {
         size_t slot = natives_slot(hash);
         if (natives_hashes[slot] != hash || natives_off[slot]) {
@@ -476,9 +791,21 @@ bool natives_call(u64 hash, u64 *args, u32 count, u64 results[4])
         u32 depth = block ? natives_lock_depth(block, lock) : 0;
         _Alignas(16) u64 returned[4] = { 0, 0, 0, 0 };
         NativeContext context = { .args = args, .results = returned, .count = (s32)count, .kind = 3 };
-        bool done = natives_guarded(natives_handlers[slot], &context);
+        bool prepared = !async;
+        if (async) {
+                __try {
+                        prepared = natives_task_prepare(holder, async, args, task);
+                } __except (EXCEPTION_EXECUTE_HANDLER) {
+                        prepared = false;
+                        client_log(LOG_ERROR, "Making the cancellation source for async native 0x%016llx faulted", hash);
+                }
+        }
+        bool done = prepared && natives_guarded(natives_handlers[slot], &context);
         if (holder && before) {
                 holder->thread = before;
+        }
+        if (!prepared) {
+                return false;
         }
         if (!done) {
                 natives_off[slot] = true;
@@ -496,5 +823,128 @@ bool natives_call(u64 hash, u64 *args, u32 count, u64 results[4])
                 return false;
         }
         memcpy(results, returned, sizeof returned);
+        if (async) {
+                __try {
+                        natives_task_adopt(task, (uintptr_t)returned[0]);
+                } __except (EXCEPTION_EXECUTE_HANDLER) {
+                        task->status = -1;
+                }
+        }
         return true;
+}
+
+bool natives_call(u64 hash, u64 *args, u32 count, u64 results[4])
+{
+        return natives_run(hash, args, count, results, NULL, NULL);
+}
+
+static NativeTask *natives_task_of(Resource *owner, s32 id)
+{
+        NativeTask *task = id > 0 ? &natives_tasks[(u32)id & 1023] : NULL;
+        return task && task->used && task->owner == owner && task->generation == (u32)id >> 10 ? task : NULL;
+}
+
+bool natives_task_start(Resource *owner, u64 hash, u64 *args, u32 count, u64 results[4])
+{
+        const NativeAsync *async = natives_async_of(hash);
+        memset(results, 0, 4 * sizeof *results);
+        if (!natives_tasks_known || !async || count != async->cells) {
+                return false;
+        }
+        u32 owned = 0;
+        NativeTask *task = NULL;
+        for (u32 i = 0; i < sizeof natives_tasks / sizeof *natives_tasks; i++) {
+                owned += natives_tasks[i].used && natives_tasks[i].owner == owner;
+                task = !task && !natives_tasks[i].used ? &natives_tasks[i] : task;
+        }
+        if (!task || owned >= 256) {
+                client_log(LOG_WARN, "%s has %u async natives that it hasn't let go of, so no more are started", owner->folder, owned);
+                return false;
+        }
+        task->used = true;
+        task->owner = owner;
+        task->kind = async->kind;
+        task->generation = (task->generation + 1) & 0x1FFFFF;
+        task->generation += task->generation == 0;
+        u64 returned[4] = { 0, 0, 0, 0 };
+        if (!natives_run(hash, args, count, returned, async, task) || task->status < 0 || (!task->handle && task->status < 5)) {
+                natives_task_drop(task);
+                return false;
+        }
+        results[0] = (u64)task->generation << 10 | (u64)(task - natives_tasks);
+        return true;
+}
+
+s32 natives_task_status(Resource *owner, s32 id)
+{
+        NativeTask *task = natives_task_of(owner, id);
+        if (!task) {
+                return -1;
+        }
+        if (task->handle && task->status < 5) {
+                __try {
+                        uintptr_t at = natives_object(task->heap, task->handle);
+                        task->status = at ? *(const u8 *)(at + 0x12) : -1;
+                } __except (EXCEPTION_EXECUTE_HANDLER) {
+                        task->status = -1;
+                }
+        }
+        return task->status;
+}
+
+s32 natives_task_result(Resource *owner, s32 id, u8 *out, u32 room)
+{
+        NativeTask *task = natives_task_of(owner, id);
+        if (!task || natives_task_status(owner, id) != 5) {
+                return -1;
+        }
+        if (task->handle) {
+                __try {
+                        uintptr_t at = natives_object(task->heap, task->handle);
+                        task->status = at ? natives_task_read(task, at, task->result, sizeof task->result, &task->size) : -1;
+                        natives_let_go(task->heap, task->handle);
+                } __except (EXCEPTION_EXECUTE_HANDLER) {
+                        task->status = -1;
+                }
+                task->handle = 0;
+        }
+        if (task->status != 5) {
+                return -1;
+        }
+        u32 size = task->size < room ? task->size : room;
+        memcpy(out, task->result, size);
+        return (s32)task->size;
+}
+
+bool natives_task_cancel(Resource *owner, s32 id)
+{
+        NativeTask *task = natives_task_of(owner, id);
+        if (!task || !task->source || natives_task_status(owner, id) >= 5) {
+                return false;
+        }
+        bool done = false;
+        __try {
+                uintptr_t source = natives_object(task->heap, task->source);
+                done = source && natives_method(0x1806590, source);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+                done = false;
+        }
+        return done;
+}
+
+void natives_task_free(Resource *owner, s32 id)
+{
+        NativeTask *task = natives_task_of(owner, id);
+        if (task) {
+                natives_task_drop(task);
+        }
+}
+
+void natives_tasks_drop(Resource *owner)
+{
+        for (u32 i = 0; i < sizeof natives_tasks / sizeof *natives_tasks; i++) {
+                if (natives_tasks[i].used && natives_tasks[i].owner == owner) {
+                        natives_task_drop(&natives_tasks[i]);
+                }
+        }
 }

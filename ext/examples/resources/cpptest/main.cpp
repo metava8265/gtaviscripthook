@@ -16,6 +16,23 @@ Resource
         engine::onStop([] {
                 engine::log("cpptest stopped");
         });
+        uint64_t started = engine::nowMs();
+        int waited = _UNNAMED::_START_SCRIPT_TIMER(1, 2000, 0, 0);
+        engine::onTaskEnd(waited, [started](const engine::TaskEnd &end) {
+                engine::log("task wait ended with status", end.status, "after", engine::nowMs() - started, "ms");
+        });
+        int held = _UNNAMED::_START_SCRIPT_TIMER(1, 60000, 0, 0);
+        engine::onTaskEnd(held, [](const engine::TaskEnd &end) {
+                engine::log("task cancel ended with status", end.status);
+        });
+        engine::setTimeout(1000, [held] {
+                engine::log("task cancel asked", engine::cancelTask(held));
+        });
+        int clone = _UNNAMED::_CLONE_PED_ASYNC(PLAYER::PLAYER_PED_ID(), 0, 1, 0, 1, 0, 0);
+        engine::onTaskEnd(clone, [](const engine::TaskEnd &end) {
+                engine::log("task clone ended with status", end.status, "bytes", end.data.size(), "ped", end.entity(), "exists", ENTITY::DOES_ENTITY_EXIST(end.entity()));
+        });
+        engine::log("task numbers", waited, held, clone);
         engine::addExport("position", [] {
                 return ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(), 1);
         });

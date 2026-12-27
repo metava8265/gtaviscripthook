@@ -15,6 +15,7 @@ pub fn start() -> State needs { engine.Host } {
         let world = engine.to_world(at, engine.Quaternion.from_heading(1.5707963), engine.Vector3.forward())
         engine.log("math len ${at.length()} heading ${at.heading()} euler ${back.x} ${back.y} ${back.z} world ${world.x} ${world.y} ${world.z} wrap ${engine.wrap_angle(7.0)} slerp ${turned.slerp(engine.Quaternion.identity(), 0.5).w} look ${engine.Quaternion.look_at(engine.Vector3.right(), engine.Vector3.up()).z}")
         engine.add_export("ping")
+        let _ = engine.watch_task(unnamed._start_script_timer(1, 2000, 0, 0))
         State { every: engine.set_interval(5000) }
 }
 
@@ -40,6 +41,9 @@ pub fn event(mut s: State, e: engine.Event) needs { engine.Host } {
                         if key == 0x75 {
                                 engine.log("bloodtest saw F6")
                         }
+                }
+                .TaskEnd { status, .. } => {
+                        engine.log("task wait ended with status ${status}")
                 }
                 .Stop => {
                         engine.log("bloodtest stopped")

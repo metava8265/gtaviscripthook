@@ -324,6 +324,44 @@ public sealed class Result {
         public string Error;
 }
 
+public sealed class TaskEnd {
+        public int Status = -1;
+        public byte[] Data = Array.Empty<byte>();
+
+        public bool Ok => Status == 5;
+
+        public bool Cancelled => Status == 6;
+
+        public bool Boolean => Data.Length > 0 && Data[0] != 0;
+
+        public int Integer
+        {
+                get {
+                        byte[] bytes = new byte[4];
+                        Array.Copy(Data, bytes, Math.Min(Data.Length, 4));
+                        return BitConverter.ToInt32(bytes, 0);
+                }
+        }
+
+        public ulong Wide
+        {
+                get {
+                        byte[] bytes = new byte[8];
+                        Array.Copy(Data, bytes, Math.Min(Data.Length, 8));
+                        return BitConverter.ToUInt64(bytes, 0);
+                }
+        }
+
+        public Entity Entity
+        {
+                get {
+                        byte[] bytes = new byte[16];
+                        Array.Copy(Data, bytes, Math.Min(Data.Length, 16));
+                        return new Entity(BitConverter.ToUInt64(bytes, 0), BitConverter.ToUInt64(bytes, 8));
+                }
+        }
+}
+
 internal static unsafe class EngineHost {
         [DllImport("engine", EntryPoint = "log")]
         [WasmImportLinkage]
@@ -384,6 +422,22 @@ internal static unsafe class EngineHost {
         [DllImport("engine", EntryPoint = "global")]
         [WasmImportLinkage]
         public static extern int Global(uint hash, uint offset, uint width, void* data, int write);
+
+        [DllImport("engine", EntryPoint = "task_status")]
+        [WasmImportLinkage]
+        public static extern int TaskStatus(int task);
+
+        [DllImport("engine", EntryPoint = "task_result")]
+        [WasmImportLinkage]
+        public static extern int TaskResult(int task, byte* output, uint room);
+
+        [DllImport("engine", EntryPoint = "task_cancel")]
+        [WasmImportLinkage]
+        public static extern int TaskCancel(int task);
+
+        [DllImport("engine", EntryPoint = "task_free")]
+        [WasmImportLinkage]
+        public static extern void TaskFree(int task);
 }
 
 public unsafe struct NativeCall {
@@ -547,6 +601,7 @@ public static unsafe class Engine {
         private static readonly byte[] pressed = new byte[32];
         private static readonly SortedDictionary<ulong, Listener> listeners = new();
         private static readonly Dictionary<string, Func<object[], object>> exports = new();
+        private static readonly SortedDictionary<int, Action<TaskEnd>> tasks = new();
         private static string invoking = "";
 
         private static void Write(int level, string text)
@@ -1057,6 +1112,29 @@ public static unsafe class Engine {
                         foreach (Action run in new List<Action>(ticks.Values)) {
                                 Guarded("An OnTick handler", run);
                         }
+                        List<(Action<TaskEnd> Run, TaskEnd End)> ended = new List<(Action<TaskEnd>, TaskEnd)>();
+                        foreach (KeyValuePair<int, Action<TaskEnd>> pair in new List<KeyValuePair<int, Action<TaskEnd>>>(tasks)) {
+                                TaskEnd end = new TaskEnd { Status = EngineHost.TaskStatus(pair.Key) };
+                                if (end.Status >= 0 && end.Status < 5) {
+                                        continue;
+                                }
+                                if (end.Status == 5) {
+                                        byte[] data = new byte[256];
+                                        int size;
+                                        fixed (byte* at = data) {
+                                                size = EngineHost.TaskResult(pair.Key, at, (uint)data.Length);
+                                        }
+                                        Array.Resize(ref data, size > 0 && size <= data.Length ? size : 0);
+                                        end.Data = data;
+                                        end.Status = size >= 0 ? 5 : -1;
+                                }
+                                EngineHost.TaskFree(pair.Key);
+                                tasks.Remove(pair.Key);
+                                ended.Add((pair.Value, end));
+                        }
+                        foreach ((Action<TaskEnd> run, TaskEnd end) in ended) {
+                                Guarded("An OnTaskEnd handler", () => run(end));
+                        }
                         List<ulong> due = new List<ulong>();
                         foreach (KeyValuePair<ulong, Timer> pair in timers) {
                                 if (pair.Value.At <= now) {
@@ -1166,6 +1244,17 @@ public static unsafe class Engine {
         }
 
         public static bool OffTick(ulong id) => ticks.Remove(id);
+
+        public static bool OnTaskEnd(int task, Action<TaskEnd> run)
+        {
+                if (task <= 0) {
+                        return false;
+                }
+                tasks[task] = run;
+                return true;
+        }
+
+        public static bool CancelTask(int task) => EngineHost.TaskCancel(task) != 0;
 
         public static void OnStop(Action run) => stops.Add(run);
 

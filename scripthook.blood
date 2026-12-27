@@ -18,6 +18,10 @@ pub extern service Host {
         fn resource_name(mut out: [u8]) -> i32 = "resource_name";
         fn metadata(resource: [u8], key: [u8], mut out: [u8]) -> i32 = "metadata";
         fn global(hash: u32, offset: u32, width: u32, mut data: [u8], write: i32) -> i32 = "global";
+        fn task_status(task: i32) -> i32 = "task_status";
+        fn task_result(task: i32, mut out: [u8]) -> i32 = "task_result";
+        fn task_cancel(task: i32) -> i32 = "task_cancel";
+        fn task_free(task: i32) -> () = "task_free";
 }
 
 pub enum Value {
@@ -431,6 +435,7 @@ pub enum Event {
         Timer { id: u64 },
         KeyDown { key: u32 },
         KeyUp { key: u32 },
+        TaskEnd { task: i32, status: i32, data: Vec<u8> },
         Stop,
 }
 
@@ -450,6 +455,7 @@ pub struct Sdk {
         invoking: str = ""
         keys: Vec<u8> = []
         pressed: Vec<u8> = []
+        tasks: Vec<i32> = []
 }
 
 pub struct Call {
@@ -568,6 +574,46 @@ priv fn read_keys() -> Vec<u8> needs { Host } {
 priv fn bit_set(bytes: [u8], key: u32) -> bool {
         let at = (key / 8).to_u64()
         at < bytes.len() && ((bytes[at].to_u64() >> (key % 8).to_u64()) & 1) == 1
+}
+
+pub fn watch_task(task: i32) -> bool needs { Host } {
+        if task <= 0 {
+                return false
+        }
+        let s = take_sdk()
+        defer { put_sdk(move s) }
+        s.tasks.push(task)
+        true
+}
+
+pub fn cancel_task(task: i32) -> bool needs { Host } {
+        Host.task_cancel(task) != 0
+}
+
+priv fn task_word(data: [u8], from: u64, count: u64) -> u64 {
+        let word: u64 = 0
+        for k in 0..count {
+                if from + k < data.len() {
+                        word = word | (data[from + k].to_u64() << (8 * k))
+                }
+        }
+        word
+}
+
+pub fn task_bool(data: [u8]) -> bool {
+        task_word(data, 0, 1) != 0
+}
+
+pub fn task_int(data: [u8]) -> i32 {
+        task_word(data, 0, 4).to_u32().to_i32()
+}
+
+pub fn task_wide(data: [u8]) -> u64 {
+        task_word(data, 0, 8)
+}
+
+pub fn task_entity(data: [u8]) -> Entity {
+        Entity { low: task_word(data, 0, 8), high: task_word(data, 8, 8) }
 }
 
 pub fn joaat(text: str) -> u32 {
@@ -1232,6 +1278,30 @@ pub fn run_tick<R: std.Storable + ?Discard>(now_signed: i64, f: (mut R, Event) -
                         }
                 }
                 s.timers.retain { t => t.every > 0 || t.at > now }
+        }
+        {
+                let s = take_sdk()
+                defer { put_sdk(move s) }
+                let pending = Vec.new<i32>()
+                for task in s.tasks {
+                        let status = Host.task_status(task)
+                        if status >= 0 && status < 5 {
+                                pending.push(task)
+                        } else {
+                                let data = Vec.new<u8>()
+                                for _ in 0..256 {
+                                        data.push(0)
+                                }
+                                let size = if status == 5 { Host.task_result(task, mut data) } else { -1 }
+                                let kept = Vec.new<u8>()
+                                for k in 0..std.num.min(std.num.max(size, 0).to_u64(), 256) {
+                                        kept.push(data[k])
+                                }
+                                Host.task_free(task)
+                                events.push(.TaskEnd { task, status: if status == 5 && size < 0 { -1 } else { status }, data: kept })
+                        }
+                }
+                s.tasks = pending
         }
         let handle = Host.kept(1)
         let .Some(state) = std.hot.try_box_take<R>(handle) else { return }
