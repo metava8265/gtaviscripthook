@@ -76,6 +76,9 @@ static bool natives_tasks_known;
 static u32 natives_image_size;
 static NativeTask natives_tasks[1024];
 static bool natives_kinds_warned[15];
+static u8 *natives_program;
+static u32 natives_program_number;
+static bool natives_program_failed;
 
 static const NativeTaskKind natives_task_kinds[15] = {
         { 0, 0, false },
@@ -522,6 +525,197 @@ bool natives_thread_alive(void)
         return false;
 }
 
+static u32 natives_hash(const char *text)
+{
+        u32 hash = 0;
+        for (; *text; text++) {
+                hash += (u8)(*text >= 'A' && *text <= 'Z' ? *text + 32 : *text);
+                hash += hash << 10;
+                hash ^= hash >> 6;
+        }
+        hash += hash << 3;
+        hash ^= hash >> 11;
+        hash += hash << 15;
+        return hash;
+}
+
+static void natives_encode(u8 *code, u32 *size, u16 opcode, const u8 *operands, u32 count)
+{
+        static const u8 mask[16] = { 0x85, 0x94, 0xA7, 0xB6, 0xC1, 0xD0, 0xE3, 0xF2, 0x0D, 0x1C, 0x2F, 0x3E, 0x49, 0x58, 0x6B, 0x7A };
+        u16 undo_opcode = 0x3315;
+        u8 undo_operand = 0x6D;
+        for (int round = 0; round < 4; round++) {
+                undo_opcode = (u16)(undo_opcode * (u16)(2 - (u16)(0x3315 * undo_opcode)));
+                undo_operand = (u8)(undo_operand * (u8)(2 - (u8)(0x6D * undo_operand)));
+        }
+        u16 stored = (u16)(opcode * undo_opcode);
+        memcpy(code + *size, &stored, 2);
+        *size += 2;
+        for (u32 i = 0; i < count; i++) {
+                code[(*size)++] = (u8)((u8)(operands[i] * undo_operand) ^ mask[i]);
+        }
+}
+
+static void natives_call_op(u8 *code, u32 *size, u32 handler, u8 takes)
+{
+        u8 operands[6];
+        memcpy(operands, &handler, 4);
+        operands[4] = takes;
+        operands[5] = 0;
+        natives_encode(code, size, 0x08B, operands, sizeof operands);
+}
+
+static u32 natives_program_code(u8 *code, u32 paused, u32 each_frame, u32 tick)
+{
+        static const u8 make[2] = { 0, 2 };
+        u32 size = 0;
+        for (int pass = 0; pass < 2; pass++) {
+                u32 entry = size;
+                u8 load[5] = { 0 };
+                memcpy(load + 1, &entry, 4);
+                size = 0;
+                natives_encode(code, &size, 0x021, NULL, 0);
+                natives_call_op(code, &size, paused, 1);
+                natives_encode(code, &size, 0x021, NULL, 0);
+                natives_encode(code, &size, 0x07E, load, sizeof load);
+                natives_encode(code, &size, 0x16F, make, sizeof make);
+                natives_call_op(code, &size, each_frame, 1);
+                natives_encode(code, &size, 0x090, NULL, 0);
+        }
+        natives_call_op(code, &size, tick, 0);
+        natives_encode(code, &size, 0x090, NULL, 0);
+        return size;
+}
+
+static void natives_program_tick(NativeContext *context)
+{
+        (void)context;
+        client_tick(NULL);
+}
+
+static u32 natives_program_load(const u8 *around)
+{
+        if (natives_program) {
+                return natives_program_number;
+        }
+        if (natives_program_failed || !around) {
+                return 0;
+        }
+        u32 number = natives_hash("gtaviscripthook");
+        const u8 *(*by_number)(u32) = (const u8 *(*)(u32))(natives_base + 0x52FFC50);
+        const u8 *library = by_number(0x48391B87);
+        u32 rows = *(const u32 *)(around + 0x144);
+        const u8 *row = *(const u8 *const *)(around + 0x148);
+        const u8 *taken = NULL;
+        for (u32 i = 0; library && row && i < rows && i < 256 && !taken; i++) {
+                taken = *(const u8 *const *)(row + (size_t)i * 24) == library ? row + (size_t)i * 24 : NULL;
+        }
+        const char *why = NULL;
+        u32 globals = library ? *(const u32 *)(library + 0x11C) : 0;
+        if (!taken || !(*(const u32 *)(around + 0x110) & 2) || *(const u32 *)(around + 0x130) == UINT32_MAX || globals > 1u << 24) {
+                why = "the game script it starts from doesn't take its types from the task library";
+        }
+        const u8 *store = (const u8 *)(natives_base + 0x9DD7BC8);
+        if (!why && (*(const uintptr_t *)store != natives_base + 0x6309050 || *(const u32 *)(store + 0x40) < 0x38 || *(const u32 *)(store + 0x58) == 0xFFFFFFFE || *(const u32 *)(store + 0x9C) == UINT32_MAX)) {
+                why = "the game's store of script programs isn't the one build 930.048.020 has, or is full";
+        }
+        size_t paused = natives_slot(0x860915E7CDEAC891);
+        size_t each_frame = natives_slot(0x0DBE8AFEE93E1FA1);
+        if (!why && (natives_hashes[paused] != 0x860915E7CDEAC891 || natives_hashes[each_frame] != 0x0DBE8AFEE93E1FA1)) {
+                why = "the natives it calls weren't found";
+        }
+        u8 *jump = NULL;
+        for (uintptr_t at = (natives_base + natives_image_size + 0xFFFF) & ~(uintptr_t)0xFFFF; !why && !jump && at + 0x1000 - natives_base <= 0xFFFFFFFF; at += 0x10000) {
+                jump = VirtualAlloc((void *)at, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        }
+        u32 cells = globals / 8;
+        u32 bitmap = globals ? 8 : 0;
+        u32 pool_size = globals ? bitmap + (cells + 63) / 64 * 8 : 3;
+        u8 code[128];
+        u32 code_size = !why && jump ? natives_program_code(code, (u32)(natives_handlers[paused] - natives_base), (u32)(natives_handlers[each_frame] - natives_base), (u32)((uintptr_t)jump - natives_base)) : 0;
+        u32 pool_at = 0x180;
+        u32 code_at = (pool_at + pool_size + 15) & ~15u;
+        u32 rows_at = (code_at + code_size + 15) & ~15u;
+        u32 blocks_at = rows_at + 48;
+        u32 exports_at = blocks_at + 32;
+        u32 file_size = exports_at + 16;
+        u8 *file = !why && jump ? VirtualAlloc(NULL, file_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) : NULL;
+        if (!why && !file) {
+                why = "there was no memory for it";
+        }
+        if (why) {
+                natives_program_failed = true;
+                client_log(LOG_WARN, "The scripthook script program wasn't put into the game (%s), so its thread carries the program of a game script", why);
+                return 0;
+        }
+        u64 target = (u64)(uintptr_t)natives_program_tick;
+        static const u8 jump_code[12] = { 0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0 };
+        memcpy(jump, jump_code, sizeof jump_code);
+        memcpy(jump + 2, &target, 8);
+        DWORD old = 0;
+        VirtualProtect(jump, 0x1000, PAGE_EXECUTE_READ, &old);
+        FlushInstructionCache(GetCurrentProcess(), jump, sizeof jump_code);
+        memcpy(file + code_at, code, code_size);
+        const u8 *around_bits = *(const u8 *const *)(around + 0xF0) + *(const u32 *)(around + 0x124);
+        u32 first = *(const u32 *)(taken + 0xC) / 8;
+        for (u32 cell = 0; cell < cells; cell++) {
+                u32 from = first + cell;
+                u64 bits = *(const u64 *)(around_bits + (size_t)(from / 64) * 8);
+                file[pool_at + bitmap + cell / 8] |= (u8)((bits >> (from % 64) & 1) << (cell % 8));
+        }
+        u64 layout = *(const u32 *)(library + 0x114);
+        memcpy(file + rows_at + 24, &layout, 8);
+        u32 row_words[4] = { 0x48391B87, 0, 0, *(const u32 *)(library + 0x2C) };
+        memcpy(file + rows_at + 32, row_words, sizeof row_words);
+        file[blocks_at + 8] = 1;
+        uintptr_t at = (uintptr_t)file;
+        u32 align = *(const u32 *)(library + 0x120) > 8 ? *(const u32 *)(library + 0x120) : 8;
+        u32 key = number ^ 0x01D109B0;
+        key = key << 12 | key >> 20;
+        const struct {
+                u32 offset;
+                u32 value;
+        } words_at[] = {
+                { 0x10, number }, { 0x14, 1 }, { 0x18, 0x6F }, { 0x1C, 0xEADBCE67 }, { 0x20, 0x5936CAB2 }, { 0x24, key },
+                { 0xBC, UINT32_MAX }, { 0xC0, UINT32_MAX }, { 0xC4, 1 }, { 0xC8, 1 }, { 0xF8, code_size }, { 0xFC, pool_size },
+                { 0x110, globals ? 0x192u : 0x190u }, { 0x118, globals }, { 0x120, align }, { 0x124, bitmap }, { 0x12C, 8 }, { 0x130, 1 },
+                { 0x140, 2 }, { 0x144, 2 }, { 0x160, 1 },
+        };
+        for (size_t i = 0; i < sizeof words_at / sizeof *words_at; i++) {
+                memcpy(file + words_at[i].offset, &words_at[i].value, 4);
+        }
+        const struct {
+                u32 offset;
+                u32 to;
+        } pointers[] = { { 0xE8, code_at }, { 0xF0, pool_at }, { 0x100, exports_at }, { 0x148, rows_at } };
+        for (size_t i = 0; i < sizeof pointers / sizeof *pointers; i++) {
+                *(uintptr_t *)(file + pointers[i].offset) = at + pointers[i].to;
+        }
+        *(uintptr_t *)file = natives_base + 0x654FD08;
+        natives_program_failed = true;
+        u32 handle = 0;
+        u64 *slot = NULL;
+        __try {
+                ((void (*)(u8 *))(natives_base + 0x3E09470))(file);
+                ((u32 *(*)(const u8 *, u32 *, u32))(natives_base + 0x2994200))(store, &handle, number);
+                slot = ((u64 *(*)(const u8 *, u32))(natives_base + 0x4DA24A0))(store, handle);
+                if (slot) {
+                        *slot = at;
+                        ((void (*)(u8 *))(natives_base + 0x1CC36E0))(file);
+                }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+                slot = NULL;
+        }
+        if (!slot || by_number(number) != file) {
+                client_log(LOG_ERROR, "The game didn't take the scripthook script program, so its thread carries the program of a game script");
+                return 0;
+        }
+        natives_program = file;
+        natives_program_number = number;
+        client_log(LOG_INFO, "The scripthook script program 0x%08X is in the game, with %u types and %u bytes of globals of the task library", number, row_words[3], globals);
+        return number;
+}
+
 void natives_thread_start(void)
 {
         u32 frame = *(const u32 *)(natives_base + 0xABBEF44);
@@ -564,9 +758,10 @@ void natives_thread_start(void)
                         u32 *next = (u32 *)(natives_base + 0x6C6A19C);
                         *(u32 *)(natives_own + 0x348) = (*next)++;
                         u64 entry[8] = { 1 };
-                        ((void (*)(u8 *, u32, u64 *))(natives_base + 0x1C18340))(natives_own, *(const u32 *)(carrier + 0x2B8), entry);
+                        u32 own = natives_program_load(program);
+                        ((void (*)(u8 *, u32, u64 *))(natives_base + 0x1C18340))(natives_own, own ? own : *(const u32 *)(carrier + 0x2B8), entry);
                         if (*(const u32 *)(natives_own + 0x348) == 0) {
-                                why = "the game didn't take the program of the game script it runs inside";
+                                why = own ? "the game didn't take the scripthook script program" : "the game didn't take the program of the game script it runs inside";
                         } else {
                                 natives_own[0x344] = 2;
                                 natives_own_spare = pool[slot];

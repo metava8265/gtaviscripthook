@@ -730,7 +730,7 @@ pub fn typed_text() -> str needs { Host } {
         if s.input.len() >= 124 + size { std.text.from_utf8_lossy(s.input[124..124 + size]) } else { "" }
 }
 
-priv fn sized(size: i32) -> Vec<u8> {
+priv fn zeroed(size: i32) -> Vec<u8> {
         let out = Vec.new<u8>()
         for _ in 0..std.num.max(size, 0).to_u64() {
                 out.push(0)
@@ -744,7 +744,7 @@ pub fn storage_get(key: str) -> Option<str> needs { Host } {
         if size < 0 {
                 return .None
         }
-        let out = sized(size)
+        let out = zeroed(size)
         let read = Host.storage_get(std.bytes.of_str(key), mut out)
         if read < 0 || read.to_u64() > out.len() {
                 return .None
@@ -774,7 +774,7 @@ pub fn storage_key(index: u32) -> Option<str> needs { Host } {
         if size < 0 {
                 return .None
         }
-        let out = sized(size)
+        let out = zeroed(size)
         let read = Host.storage_key(index, mut out)
         if read < 0 || read.to_u64() > out.len() {
                 return .None
