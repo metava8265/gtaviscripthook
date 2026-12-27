@@ -111,6 +111,12 @@ The `Resource` block runs once when the resource starts.
 | `engine::getCurrentResourceName()` | The folder name of this resource |
 | `engine::getResourceMetadata(resource, key)` | A `resource.ini` value, empty if missing |
 | `engine::getInvokingResource()` | The resource that sent the event |
+| `engine::storage::get(key)` | A kept value, empty if there is none, see [Storage](#storage) |
+| `engine::storage::set(key, value)` | Keep a value, false past 1 MB |
+| `engine::storage::remove(key)` | Forget a value |
+| `engine::storage::clear()` | Forget every value |
+| `engine::storage::count()` | How many keys are kept |
+| `engine::storage::key(index)` | The key at an index, keys in byte order |
 | `engine::onTaskEnd(task, fn)` | Run `fn` with a `TaskEnd` when a task ends, see [Async natives](#async-natives) |
 | `engine::cancelTask(task)` | Ask the game to cancel a task |
 
@@ -202,6 +208,12 @@ Answer an `.Export` event with `engine.answer(value)`.
 | `engine.get_current_resource_name()` | The folder name of this resource |
 | `engine.get_resource_metadata(resource, key)` | A `resource.ini` value, `.None` if missing |
 | `engine.get_invoking_resource()` | The resource that sent the event |
+| `engine.storage_get(key)` | A kept value, `.None` if there is none |
+| `engine.storage_set(key, value)` | Keep a value, false past 1 MB |
+| `engine.storage_remove(key)` | Forget a value |
+| `engine.storage_clear()` | Forget every value |
+| `engine.storage_count()` | How many keys are kept |
+| `engine.storage_key(index)` | The key at an index, keys in byte order |
 | `engine.watch_task(task)` | A `.TaskEnd` event when the task ends |
 | `engine.cancel_task(task)` | Ask the game to cancel a task |
 | `engine.task_bool(data)` | A task result as a boolean |
@@ -342,6 +354,18 @@ In C# they are the properties `Ok`, `Cancelled`, `Boolean`, `Integer`, `Wide` an
 | `_UNNAMED::_SAVEGAME_WAIT_FOR_PLAYER_PERSCHAR` | `any1` | `i2` |
 | `_UNNAMED::_START_SCRIPT_TIMER` | `any2` | `i3` |
 | `_UNNAMED::_TEXT_BLOCK_REQUEST_ASYNC` | `any1` | `i2` |
+
+### Storage
+
+Each resource keeps text under keys of its own, from one run of the game to the next.
+
+- A resource reads and writes only its own keys.
+- Up to 1 MB of keys and values together, a `set` past that returns false and keeps what was there.
+- A value is written to `storage/<folder>.dat` at most once a second, and when the resource stops or restarts.
+- A game crash loses what was set in the last second.
+- The keys go by the folder name, so a renamed resource starts with nothing kept.
+
+In C# it is `Engine.Storage`: `Get`, `Set`, `Remove`, `Clear`, `Count` and `Key`.
 
 ### Native buffers
 

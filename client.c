@@ -787,6 +787,7 @@ void client_tick(void *context)
                         client_resources[i]->event_at = 0;
                         module_tick(client_resources[i], now);
                 }
+                storage_save(NULL, false);
         }
         ReleaseSRWLockExclusive(&client_tick_lock);
 }

@@ -411,6 +411,30 @@ internal static unsafe class EngineHost {
         [WasmImportLinkage]
         public static extern int ExportResult(byte* output, uint room);
 
+        [DllImport("engine", EntryPoint = "storage_get")]
+        [WasmImportLinkage]
+        public static extern int StorageGet(byte* key, uint keySize, byte* output, uint room);
+
+        [DllImport("engine", EntryPoint = "storage_set")]
+        [WasmImportLinkage]
+        public static extern int StorageSet(byte* key, uint keySize, byte* value, uint valueSize);
+
+        [DllImport("engine", EntryPoint = "storage_remove")]
+        [WasmImportLinkage]
+        public static extern int StorageRemove(byte* key, uint keySize);
+
+        [DllImport("engine", EntryPoint = "storage_clear")]
+        [WasmImportLinkage]
+        public static extern void StorageClear();
+
+        [DllImport("engine", EntryPoint = "storage_count")]
+        [WasmImportLinkage]
+        public static extern int StorageCount();
+
+        [DllImport("engine", EntryPoint = "storage_key")]
+        [WasmImportLinkage]
+        public static extern int StorageKey(uint index, byte* output, uint room);
+
         [DllImport("engine", EntryPoint = "input")]
         [WasmImportLinkage]
         public static extern int Input(byte* output, uint room);
@@ -1252,6 +1276,54 @@ public static unsafe class Engine {
         }
 
         public static bool OffTick(ulong id) => ticks.Remove(id);
+
+        public static class Storage {
+                private static string Read(Func<IntPtr, uint, int> pull)
+                {
+                        int size = pull(IntPtr.Zero, 0);
+                        if (size < 0) {
+                                return null;
+                        }
+                        byte[] data = new byte[size];
+                        fixed (byte* at = data) {
+                                size = pull((IntPtr)at, (uint)data.Length);
+                        }
+                        return size >= 0 && size <= data.Length ? Encoding.UTF8.GetString(data, 0, size) : null;
+                }
+
+                public static string Get(string key)
+                {
+                        byte[] name = Encoding.UTF8.GetBytes(key ?? "");
+                        return Read((output, room) => {
+                                fixed (byte* at = name) {
+                                        return EngineHost.StorageGet(at, (uint)name.Length, (byte*)output, room);
+                                }
+                        });
+                }
+
+                public static bool Set(string key, string value)
+                {
+                        byte[] name = Encoding.UTF8.GetBytes(key ?? "");
+                        byte[] data = Encoding.UTF8.GetBytes(value ?? "");
+                        fixed (byte* at = name, from = data) {
+                                return EngineHost.StorageSet(at, (uint)name.Length, from, (uint)data.Length) == 1;
+                        }
+                }
+
+                public static bool Remove(string key)
+                {
+                        byte[] name = Encoding.UTF8.GetBytes(key ?? "");
+                        fixed (byte* at = name) {
+                                return EngineHost.StorageRemove(at, (uint)name.Length) != 0;
+                        }
+                }
+
+                public static void Clear() => EngineHost.StorageClear();
+
+                public static int Count => EngineHost.StorageCount();
+
+                public static string Key(int index) => index < 0 ? null : Read((output, room) => EngineHost.StorageKey((uint)index, (byte*)output, room));
+        }
 
         public static bool OnTaskEnd(int task, Action<TaskEnd> run)
         {

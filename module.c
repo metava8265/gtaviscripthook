@@ -433,6 +433,72 @@ static wasm_trap_t *module_export_result(void *env, wasmtime_caller_t *caller, w
         return NULL;
 }
 
+static wasm_trap_t *module_storage_get(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        u32 key_size = (u32)args[1].i32;
+        const char *key = module_text_at(env, caller, (u32)args[0].i32, key_size);
+        if (!key) {
+                return module_trap("storage_get was given its key outside the module's memory");
+        }
+        const char *value = NULL;
+        u32 value_size = 0;
+        args[0].i32 = storage_get(env, key, key_size, &value, &value_size) ? (s32)module_hand(env, caller, (u32)args[2].i32, (u32)args[3].i32, value, value_size) : -1;
+        return NULL;
+}
+
+static wasm_trap_t *module_storage_set(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        u32 key_size = (u32)args[1].i32;
+        u32 value_size = (u32)args[3].i32;
+        const char *key = module_text_at(env, caller, (u32)args[0].i32, key_size);
+        const char *value = module_text_at(env, caller, (u32)args[2].i32, value_size);
+        if (!key || !value) {
+                return module_trap("storage_set was given its key or value outside the module's memory");
+        }
+        args[0].i32 = storage_set(env, key, key_size, value, value_size);
+        return NULL;
+}
+
+static wasm_trap_t *module_storage_remove(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        u32 key_size = (u32)args[1].i32;
+        const char *key = module_text_at(env, caller, (u32)args[0].i32, key_size);
+        if (!key) {
+                return module_trap("storage_remove was given its key outside the module's memory");
+        }
+        args[0].i32 = storage_remove(env, key, key_size);
+        return NULL;
+}
+
+static wasm_trap_t *module_storage_clear(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)caller;
+        (void)args;
+        (void)count;
+        storage_clear(env);
+        return NULL;
+}
+
+static wasm_trap_t *module_storage_count(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)caller;
+        (void)count;
+        args[0].i32 = (s32)storage_count(env);
+        return NULL;
+}
+
+static wasm_trap_t *module_storage_key(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        const char *key = NULL;
+        u32 key_size = 0;
+        args[0].i32 = storage_key(env, (u32)args[0].i32, &key, &key_size) ? (s32)module_hand(env, caller, (u32)args[1].i32, (u32)args[2].i32, key, key_size) : -1;
+        return NULL;
+}
+
 static wasm_trap_t *module_input(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
 {
         (void)count;
@@ -702,6 +768,12 @@ bool module_load(Resource *resource)
                 { "keep", module_keep, 2, { WASM_I32, WASM_I64 }, 0, WASM_I32 },
                 { "kept", module_kept, 1, { WASM_I32 }, 1, WASM_I64 },
                 { "input", module_input, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "storage_get", module_storage_get, 4, { WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "storage_set", module_storage_set, 4, { WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "storage_remove", module_storage_remove, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "storage_clear", module_storage_clear, 0, { 0 }, 0, WASM_I32 },
+                { "storage_count", module_storage_count, 0, { 0 }, 1, WASM_I32 },
+                { "storage_key", module_storage_key, 3, { WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "resource_name", module_resource_name, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "metadata", module_metadata, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "global", module_global, 5, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
@@ -803,6 +875,7 @@ void module_free(Resource *resource)
                 module_call(resource, &resource->stop, NULL, 0, "its stop");
         }
         natives_tasks_drop(resource);
+        storage_save(resource, true);
         if (resource->linker) {
                 wasmtime_linker_delete(resource->linker);
         }

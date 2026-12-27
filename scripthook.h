@@ -30,6 +30,12 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("export_return"))) void __engine_export_return(int32_t ok, const char *data, uint32_t size);
         __attribute__((import_module("engine"), import_name("export_result"))) int32_t __engine_export_result(char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("input"))) int32_t __engine_input(void *out, uint32_t room);
+        __attribute__((import_module("engine"), import_name("storage_get"))) int32_t __engine_storage_get(const char *key, uint32_t key_size, char *out, uint32_t room);
+        __attribute__((import_module("engine"), import_name("storage_set"))) int32_t __engine_storage_set(const char *key, uint32_t key_size, const char *value, uint32_t value_size);
+        __attribute__((import_module("engine"), import_name("storage_remove"))) int32_t __engine_storage_remove(const char *key, uint32_t key_size);
+        __attribute__((import_module("engine"), import_name("storage_clear"))) void __engine_storage_clear();
+        __attribute__((import_module("engine"), import_name("storage_count"))) int32_t __engine_storage_count();
+        __attribute__((import_module("engine"), import_name("storage_key"))) int32_t __engine_storage_key(uint32_t index, char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("resource_name"))) int32_t __engine_resource_name(char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("metadata"))) int32_t __engine_metadata(const char *resource, uint32_t resource_size, const char *key, uint32_t key_size, char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("global"))) int32_t __engine_global(uint32_t hash, uint32_t offset, uint32_t width, void *data, int32_t write);
@@ -1787,6 +1793,58 @@ namespace engine {
                 inline Vector3 toLocal(const Vector3 &position, float heading, const Vector3 &point)
                 {
                         return toLocal(position, Quaternion::fromHeading(heading), point);
+                }
+        }
+
+        namespace storage {
+                inline std::optional<std::string> get(std::string_view key)
+                {
+                        std::string value(256, '\0');
+                        int32_t size = __engine_storage_get(key.data(), (uint32_t)key.size(), value.data(), (uint32_t)value.size());
+                        if (size > (int32_t)value.size()) {
+                                value.resize((size_t)size);
+                                size = __engine_storage_get(key.data(), (uint32_t)key.size(), value.data(), (uint32_t)value.size());
+                        }
+                        if (size < 0) {
+                                return std::nullopt;
+                        }
+                        value.resize((size_t)size);
+                        return value;
+                }
+
+                inline bool set(std::string_view key, std::string_view value)
+                {
+                        return __engine_storage_set(key.data(), (uint32_t)key.size(), value.data(), (uint32_t)value.size()) == 1;
+                }
+
+                inline bool remove(std::string_view key)
+                {
+                        return __engine_storage_remove(key.data(), (uint32_t)key.size()) != 0;
+                }
+
+                inline void clear()
+                {
+                        __engine_storage_clear();
+                }
+
+                inline uint32_t count()
+                {
+                        return (uint32_t)__engine_storage_count();
+                }
+
+                inline std::optional<std::string> key(uint32_t index)
+                {
+                        std::string name(256, '\0');
+                        int32_t size = __engine_storage_key(index, name.data(), (uint32_t)name.size());
+                        if (size > (int32_t)name.size()) {
+                                name.resize((size_t)size);
+                                size = __engine_storage_key(index, name.data(), (uint32_t)name.size());
+                        }
+                        if (size < 0) {
+                                return std::nullopt;
+                        }
+                        name.resize((size_t)size);
+                        return name;
                 }
         }
 

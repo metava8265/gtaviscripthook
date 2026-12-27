@@ -16,6 +16,12 @@ pub extern service Host {
         fn keep(slot: i32, handle: u64) -> () = "keep";
         fn kept(slot: i32) -> u64 = "kept";
         fn input(mut out: [u8]) -> i32 = "input";
+        fn storage_get(key: [u8], mut out: [u8]) -> i32 = "storage_get";
+        fn storage_set(key: [u8], value: [u8]) -> i32 = "storage_set";
+        fn storage_remove(key: [u8]) -> i32 = "storage_remove";
+        fn storage_clear() -> () = "storage_clear";
+        fn storage_count() -> i32 = "storage_count";
+        fn storage_key(index: u32, mut out: [u8]) -> i32 = "storage_key";
         fn resource_name(mut out: [u8]) -> i32 = "resource_name";
         fn metadata(resource: [u8], key: [u8], mut out: [u8]) -> i32 = "metadata";
         fn global(hash: u32, offset: u32, width: u32, mut data: [u8], write: i32) -> i32 = "global";
@@ -722,6 +728,58 @@ pub fn typed_text() -> str needs { Host } {
         defer { put_sdk(move s) }
         let size = std.num.min(std.num.max(input_int(s.input, 120), 0).to_u64(), 256)
         if s.input.len() >= 124 + size { std.text.from_utf8_lossy(s.input[124..124 + size]) } else { "" }
+}
+
+priv fn sized(size: i32) -> Vec<u8> {
+        let out = Vec.new<u8>()
+        for _ in 0..std.num.max(size, 0).to_u64() {
+                out.push(0)
+        }
+        out
+}
+
+pub fn storage_get(key: str) -> Option<str> needs { Host } {
+        let none = Vec.new<u8>()
+        let size = Host.storage_get(std.bytes.of_str(key), mut none)
+        if size < 0 {
+                return .None
+        }
+        let out = sized(size)
+        let read = Host.storage_get(std.bytes.of_str(key), mut out)
+        if read < 0 || read.to_u64() > out.len() {
+                return .None
+        }
+        .Some(std.text.from_utf8_lossy(out[0..read.to_u64()]))
+}
+
+pub fn storage_set(key: str, value: str) -> bool needs { Host } {
+        Host.storage_set(std.bytes.of_str(key), std.bytes.of_str(value)) == 1
+}
+
+pub fn storage_remove(key: str) -> bool needs { Host } {
+        Host.storage_remove(std.bytes.of_str(key)) != 0
+}
+
+pub fn storage_clear() needs { Host } {
+        Host.storage_clear()
+}
+
+pub fn storage_count() -> u32 needs { Host } {
+        Host.storage_count().to_u32()
+}
+
+pub fn storage_key(index: u32) -> Option<str> needs { Host } {
+        let none = Vec.new<u8>()
+        let size = Host.storage_key(index, mut none)
+        if size < 0 {
+                return .None
+        }
+        let out = sized(size)
+        let read = Host.storage_key(index, mut out)
+        if read < 0 || read.to_u64() > out.len() {
+                return .None
+        }
+        .Some(std.text.from_utf8_lossy(out[0..read.to_u64()]))
 }
 
 pub fn get_current_resource_name() -> str needs { Host } {

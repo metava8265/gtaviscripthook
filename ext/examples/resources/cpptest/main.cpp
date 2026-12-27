@@ -33,6 +33,8 @@ Resource
                 engine::log("task clone ended with status", end.status, "bytes", end.data.size(), "ped", end.entity(), "exists", ENTITY::DOES_ENTITY_EXIST(end.entity()));
         });
         engine::log("task numbers", waited, held, clone);
+        int runs = std::stoi(engine::storage::get("runs").value_or("0")) + 1;
+        engine::log("storage runs", runs, "kept", engine::storage::set("runs", std::to_string(runs)), "keys", engine::storage::count(), "first key", engine::storage::key(0).value_or("none"));
         engine::addExport("position", [] {
                 return ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(), 1);
         });
