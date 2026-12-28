@@ -57,6 +57,13 @@ typedef struct NativeCheck {
         const u8 *bytes;
 } NativeCheck;
 
+typedef struct NativeDepth {
+        u32 *native;
+        u32 *managed;
+        u32 native_was;
+        u32 managed_was;
+} NativeDepth;
+
 _Static_assert(sizeof(NativeContext) == 0x18 && sizeof(NativeThreadRow) == 0x10 && offsetof(NativeHolder, thread) == 0x8, "the native call context, thread rows and thread holder match the game layouts");
 
 static u64 natives_hashes[0x4000];
@@ -73,6 +80,7 @@ static u32 natives_own_tried;
 static bool natives_own_warned;
 static u32 natives_tls_index = UINT32_MAX;
 static bool natives_tasks_known;
+static bool natives_depth_known;
 static u32 natives_image_size;
 static NativeTask natives_tasks[1024];
 static bool natives_kinds_warned[15];
@@ -157,6 +165,38 @@ static bool natives_matches(uintptr_t at, const short *pattern, size_t count)
                 if (pattern[i] != -1 && pattern[i] != ((const u8 *)at)[i]) {
                         return false;
                 }
+        }
+        return true;
+}
+
+static bool natives_code_is(uintptr_t at, const u8 *bytes, size_t size)
+{
+        const u8 *live = (const u8 *)at;
+        size_t i = 0;
+        while (i < size) {
+                const u8 *want = bytes + i;
+                bool load = i + 9 <= size && want[0] == 0x65 && (want[1] == 0x48 || want[1] == 0x4C) && want[2] == 0x8B && (want[3] & 0xC7) == 0x04 && want[4] == 0x25 && want[5] == 0x58 && want[6] == 0 && want[7] == 0 && want[8] == 0;
+                if (!load || memcmp(live + i, want, 9) == 0) {
+                        if (live[i] != want[0]) {
+                                return false;
+                        }
+                        i += load ? 9 : 1;
+                        continue;
+                }
+                if (live[i] != 0xE8 || memcmp(live + i + 5, "\x0F\x1F\x40\x00", 4) != 0) {
+                        return false;
+                }
+                const u8 *thunk = live + i + 5 + *(const s32 *)(live + i + 1);
+                u8 reg = (u8)(((want[3] >> 3) & 7) | (want[1] & 4 ? 8 : 0));
+                u8 low = reg & 7;
+                u8 wide = (u8)(0x48 | (reg >> 3) << 2 | reg >> 3);
+                size_t lea = 12 + (low == 4);
+                u32 displacement = natives_tls_index * 8;
+                bool same = memcmp(thunk, want, 9) == 0 && thunk[9] == wide && thunk[10] == 0x8D && thunk[11] == (u8)(0x80 | low << 3 | low) && (low != 4 || thunk[12] == 0x24);
+                if (!same || memcmp(thunk + lea, &displacement, 4) != 0 || thunk[lea + 4] != 0xC3) {
+                        return false;
+                }
+                i += 9;
         }
         return true;
 }
@@ -384,6 +424,13 @@ bool natives_install(uintptr_t base)
         if (differs) {
                 client_log(LOG_WARN, "The game task code at game+0x%X isn't what build 930.048.020 has there, so async natives can't be called", differs);
         }
+        static const u8 managed_enter[] = { 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x8B, 0x05, 0x29, 0x3C, 0x7C, 0x06, 0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x04, 0xC1, 0x80, 0xB8, 0x08, 0x00, 0x00, 0x00, 0x00 };
+        static const u8 managed_depths[] = { 0x4C, 0x8B, 0xB0, 0x70, 0x14, 0x00, 0x00, 0x0F, 0x84, 0x42, 0x01, 0x00, 0x00, 0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0x00, 0x00, 0x00, 0x41, 0x8B, 0x86, 0x88, 0x39, 0x00, 0x00, 0x48, 0x8B, 0x09, 0xFF, 0x84, 0x81, 0x70, 0x12, 0x00, 0x00, 0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0x00, 0x00, 0x00, 0x41, 0x8B, 0x86, 0x88, 0x39, 0x00, 0x00, 0x48, 0x8B, 0x09, 0x83, 0xBC, 0x81, 0x60, 0x14, 0x00, 0x00, 0x00 };
+        static const u8 managed_leave[] = { 0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x8B, 0x05, 0xEA, 0x39, 0x7C, 0x06, 0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x04, 0xC1, 0x80, 0xB8, 0x08, 0x00, 0x00, 0x00, 0x00 };
+        natives_depth_known = natives_code_is(base + 0x644EF0, managed_enter, sizeof managed_enter) && natives_code_is(base + 0x644F50, managed_depths, sizeof managed_depths) && natives_code_is(base + 0x645130, managed_leave, sizeof managed_leave);
+        if (!natives_depth_known) {
+                client_log(LOG_WARN, "The game code that marks a thread as using the script heap isn't what build 930.048.020 has, so natives run without that mark");
+        }
         return natives_count > 0;
 }
 
@@ -454,6 +501,38 @@ bool natives_frame(s64 *frame, s64 *thread)
         *thread = (s64)*(const u32 *)(holder->thread + 0x348);
         return true;
 }
+static void natives_enter(NativeDepth *depth)
+{
+        uintptr_t block = natives_depth_known ? natives_block() : 0;
+        const u8 *heap = block ? *(const u8 *const *)(block + 0x1470) : NULL;
+        depth->managed = NULL;
+        if (!heap) {
+                return;
+        }
+        u32 vm = *(const u32 *)(heap + 0x3988);
+        depth->native = (u32 *)(block + 0x1270 + (uintptr_t)vm * 4);
+        depth->managed = (u32 *)(block + 0x1460 + (uintptr_t)vm * 4);
+        depth->native_was = *depth->native;
+        depth->managed_was = *depth->managed;
+        ((void (*)(void))(natives_base + 0x644EF0))();
+}
+
+static void natives_leave(const NativeDepth *depth)
+{
+        if (!depth->managed) {
+                return;
+        }
+        u32 left = 0;
+        while (*depth->managed > depth->managed_was && left < 8) {
+                ((void (*)(void))(natives_base + 0x645130))();
+                left++;
+        }
+        *depth->native = depth->native_was;
+        if (left > 1) {
+                client_log(LOG_WARN, "The script heap was still marked as in use after a fault and was let go, so the game can still collect it");
+        }
+}
+
 static u32 natives_lock_depth(uintptr_t block, uintptr_t lock)
 {
         u32 me = *(const u32 *)(block + 0x1454);
@@ -882,6 +961,8 @@ static s32 natives_kind_index(NativeHolder *holder, u8 kind)
 
 static void natives_task_drop(NativeTask *task)
 {
+        NativeDepth held;
+        natives_enter(&held);
         __try {
                 uintptr_t source = task->source ? natives_object(task->heap, task->source) : 0;
                 if (source && task->status < 5) {
@@ -899,6 +980,7 @@ static void natives_task_drop(NativeTask *task)
         } __except (EXCEPTION_EXECUTE_HANDLER) {
                 client_log(LOG_ERROR, "Letting go of a game task faulted");
         }
+        natives_leave(&held);
         u32 generation = task->generation;
         memset(task, 0, sizeof *task);
         task->generation = generation;
@@ -992,6 +1074,8 @@ static bool natives_run(u64 hash, u64 *args, u32 count, u64 results[4], const Na
         u32 depth = block ? natives_lock_depth(block, lock) : 0;
         _Alignas(16) u64 returned[4] = { 0, 0, 0, 0 };
         NativeContext context = { .args = args, .results = returned, .count = (s32)count, .kind = 3 };
+        NativeDepth held;
+        natives_enter(&held);
         bool prepared = !async;
         if (async) {
                 __try {
@@ -1006,6 +1090,7 @@ static bool natives_run(u64 hash, u64 *args, u32 count, u64 results[4], const Na
                 holder->thread = before;
         }
         if (!prepared) {
+                natives_leave(&held);
                 return false;
         }
         if (!done) {
@@ -1021,6 +1106,7 @@ static bool natives_run(u64 hash, u64 *args, u32 count, u64 results[4], const Na
                 if (released) {
                         client_log(LOG_WARN, "The game native lock was still held after that fault and was released, so other scripts keep running");
                 }
+                natives_leave(&held);
                 return false;
         }
         memcpy(results, returned, sizeof returned);
@@ -1031,6 +1117,7 @@ static bool natives_run(u64 hash, u64 *args, u32 count, u64 results[4], const Na
                         task->status = -1;
                 }
         }
+        natives_leave(&held);
         return true;
 }
 
@@ -1083,12 +1170,15 @@ s32 natives_task_status(Resource *owner, s32 id)
                 return -1;
         }
         if (task->handle && task->status < 5) {
+                NativeDepth held;
+                natives_enter(&held);
                 __try {
                         uintptr_t at = natives_object(task->heap, task->handle);
                         task->status = at ? *(const u8 *)(at + 0x12) : -1;
                 } __except (EXCEPTION_EXECUTE_HANDLER) {
                         task->status = -1;
                 }
+                natives_leave(&held);
         }
         return task->status;
 }
@@ -1100,6 +1190,8 @@ s32 natives_task_result(Resource *owner, s32 id, u8 *out, u32 room)
                 return -1;
         }
         if (task->handle) {
+                NativeDepth held;
+                natives_enter(&held);
                 __try {
                         uintptr_t at = natives_object(task->heap, task->handle);
                         task->status = at ? natives_task_read(task, at, task->result, sizeof task->result, &task->size) : -1;
@@ -1107,6 +1199,7 @@ s32 natives_task_result(Resource *owner, s32 id, u8 *out, u32 room)
                 } __except (EXCEPTION_EXECUTE_HANDLER) {
                         task->status = -1;
                 }
+                natives_leave(&held);
                 task->handle = 0;
         }
         if (task->status != 5) {
@@ -1124,12 +1217,15 @@ bool natives_task_cancel(Resource *owner, s32 id)
                 return false;
         }
         bool done = false;
+        NativeDepth held;
+        natives_enter(&held);
         __try {
                 uintptr_t source = natives_object(task->heap, task->source);
                 done = source && natives_method(0x1806590, source);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
                 done = false;
         }
+        natives_leave(&held);
         return done;
 }
 

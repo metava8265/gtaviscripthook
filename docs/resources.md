@@ -278,6 +278,10 @@ __attribute__((export_name("__engine_tick"))) void engine_tick(int64_t now) { }
 
 See [hooktest](../ext/examples/resources/hooktest/main.c) for natives from C.
 
+### Standard output
+
+Text written to stdout goes to the log as info, and text written to stderr goes to the log as errors. The C++ SDK writes stdout out at the end of each line. A C resource without the SDK holds stdout back until `fflush(stdout)`, unless `__engine_start` first calls `setvbuf(stdout, NULL, _IOLBF, 0)`.
+
 ### Async natives
 
 Some natives start a game task that ends frames later, such as `REQUEST_MODEL_ASYNC`.

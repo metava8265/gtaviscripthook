@@ -1896,7 +1896,7 @@ namespace engine {
 
 #define Resource \
         static void engine_resource(); \
-        extern "C" __attribute__((export_name("__engine_start"))) void __engine_start() { engine::detail::state().now = engine::nowMs(); __engine_input(&engine::detail::state().input, sizeof engine::detail::state().input); engine::detail::guarded("The resource's start", engine_resource); } \
+        extern "C" __attribute__((export_name("__engine_start"))) void __engine_start() { std::setvbuf(stdout, nullptr, _IOLBF, 0); engine::detail::state().now = engine::nowMs(); __engine_input(&engine::detail::state().input, sizeof engine::detail::state().input); engine::detail::guarded("The resource's start", engine_resource); } \
         extern "C" __attribute__((export_name("__engine_tick"))) void __engine_tick(int64_t now) { engine::detail::tick((uint64_t)now); } \
         extern "C" __attribute__((export_name("__engine_export"))) void __engine_export() { engine::detail::answer(); } \
         extern "C" __attribute__((export_name("__engine_stop"))) void __engine_stop() { for (const std::function<void()> &run : engine::detail::state().stops) { engine::detail::guarded("An onStop handler", run); } } \
