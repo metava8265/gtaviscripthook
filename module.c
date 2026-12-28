@@ -40,6 +40,28 @@ static void module_lines(s32 level, const char *folder, const char *text, u32 le
         }
 }
 
+static ptrdiff_t module_output(s32 level, Resource *resource, const unsigned char *bytes, size_t length)
+{
+        size_t shown = length;
+        while (shown && (bytes[shown - 1] == '\n' || bytes[shown - 1] == '\r')) {
+                shown--;
+        }
+        if (shown) {
+                module_lines(level, resource->folder, (const char *)bytes, (u32)shown);
+        }
+        return (ptrdiff_t)length;
+}
+
+static ptrdiff_t module_stdout(void *resource, const unsigned char *bytes, size_t length)
+{
+        return module_output(LOG_INFO, resource, bytes, length);
+}
+
+static ptrdiff_t module_stderr(void *resource, const unsigned char *bytes, size_t length)
+{
+        return module_output(LOG_ERROR, resource, bytes, length);
+}
+
 static void module_report(Resource *resource, const char *what, wasmtime_error_t *error, wasm_trap_t *trap)
 {
         wasm_byte_vec_t message = { 0 };
@@ -806,7 +828,12 @@ bool module_load(Resource *resource)
         wasmtime_context_set_epoch_deadline(context, 50);
         resource->linker = wasmtime_linker_new(module_engine);
         error = wasmtime_linker_define_wasi(resource->linker);
-        error = error ? error : wasmtime_context_set_wasi(context, wasi_config_new());
+        if (!error) {
+                wasi_config_t *wasi = wasi_config_new();
+                wasi_config_set_stdout_custom(wasi, module_stdout, resource, NULL);
+                wasi_config_set_stderr_custom(wasi, module_stderr, resource, NULL);
+                error = wasmtime_context_set_wasi(context, wasi);
+        }
         for (size_t i = 0; i < sizeof imports / sizeof *imports && !error; i++) {
                 if (!types[i]) {
                         wasm_valtype_t *param[6];
