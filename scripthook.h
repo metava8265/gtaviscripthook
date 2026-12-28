@@ -38,7 +38,7 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("storage_key"))) int32_t __engine_storage_key(uint32_t index, char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("resource_name"))) int32_t __engine_resource_name(char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("metadata"))) int32_t __engine_metadata(const char *resource, uint32_t resource_size, const char *key, uint32_t key_size, char *out, uint32_t room);
-        __attribute__((import_module("engine"), import_name("global"))) int32_t __engine_global(uint32_t hash, uint32_t offset, uint32_t width, void *data, int32_t write);
+        __attribute__((import_module("engine"), import_name("global"))) int32_t __engine_global(uint32_t hash, uint32_t offset, void *data, uint32_t width, int32_t write);
         __attribute__((import_module("engine"), import_name("task_status"))) int32_t __engine_task_status(int32_t task);
         __attribute__((import_module("engine"), import_name("task_result"))) int32_t __engine_task_result(int32_t task, uint8_t *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("task_cancel"))) int32_t __engine_task_cancel(int32_t task);
@@ -1309,6 +1309,9 @@ namespace engine {
                         void *outTo[32];
                         uint8_t outKind[32];
                         uint32_t outCount = 0;
+                        Vector3 *vectorTo[8];
+                        alignas(16) Any vectorCells[8][2];
+                        uint32_t vectorCount = 0;
                         alignas(16) uint64_t results[4 + 2 * 32];
 
                         void put(int value)
@@ -1360,6 +1363,18 @@ namespace engine {
                                 args[count++] = 0;
                         }
 
+                        void ref(Vector3 *value)
+                        {
+                                Any *cells = vectorCells[vectorCount];
+                                vectorTo[vectorCount++] = value;
+                                cells[0] = 0;
+                                cells[1] = 0;
+                                if (value) {
+                                        memcpy(cells, value, sizeof(Vector3));
+                                }
+                                ref(cells, 2);
+                        }
+
                         template<typename T>
                         void out(T *to)
                         {
@@ -1376,6 +1391,11 @@ namespace engine {
                         void run(uint64_t hash)
                         {
                                 __engine_native(hash, args, count, outs, results, 4 + 2 * outCount);
+                                for (uint32_t k = 0; k < vectorCount; k++) {
+                                        if (vectorTo[k]) {
+                                                memcpy(vectorTo[k], vectorCells[k], sizeof(Vector3));
+                                        }
+                                }
                                 for (uint32_t k = 0; k < outCount; k++) {
                                         const uint64_t *at = results + 4 + 2 * k;
                                         void *to = outTo[k];
@@ -1614,7 +1634,7 @@ namespace engine {
         {
                 static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= 16, "a global is up to 16 bytes of plain data");
                 T value;
-                if (!__engine_global(joaat(script), offset, sizeof(T), &value, 0)) {
+                if (!__engine_global(joaat(script), offset, &value, sizeof(T), 0)) {
                         return std::nullopt;
                 }
                 return value;
@@ -1624,7 +1644,7 @@ namespace engine {
         bool setGlobal(std::string_view script, uint32_t offset, const T &value)
         {
                 static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= 16, "a global is up to 16 bytes of plain data");
-                return __engine_global(joaat(script), offset, sizeof(T), (void *)&value, 1) != 0;
+                return __engine_global(joaat(script), offset, (void *)&value, sizeof(T), 1) != 0;
         }
 
         inline bool isKeyDown(int vk)

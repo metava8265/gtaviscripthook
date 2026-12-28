@@ -307,8 +307,8 @@ In C# they are the properties `Ok`, `Cancelled`, `Boolean`, `Integer`, `Wide` an
 | `AUDIO::_CREATE_ASYNC_PED_INSIDE_VEHICLE` | `any6` | `i7` |
 | `OBJECT::VI_CREATE_OBJECT_ASYNC` | `any8` | `i9` |
 | `PED::CREATE_PED_ASYNC_V4` | `any9` | `i10` |
-| `PED::CREATE_PED` | second cell of `entity9` | `i10` |
-| `PED::VI_CREATE_PED_ASYNC` | second cell of `entity10` | `i11` |
+| `PED::CREATE_PED` | `any10` | `i11` |
+| `PED::VI_CREATE_PED_ASYNC` | `any11` | `i12` |
 | `PED::_CREATE_PED_POPULATION_SET` | `any9` | `i10` |
 | `PED::_CREATE_PED` | `any9` | `i10` |
 | `PLAYER::_LOAD_SCRIPT_MODULE_ASYNC` | `any0` | `i1` |
@@ -375,6 +375,13 @@ Some natives read or write more than 8 bytes behind one argument, such as a reco
 - The scripthook copies in the bytes the native reads, and copies back the bytes it writes.
 - A shorter array throws in C#, and a smaller buffer is refused.
 - Other pointers, such as `int *` and `Vector3 *`, work as before.
+- A `Vector3 *` the native reads gets the value it holds.
+
+A resource that is not trusted is held to what the game code shows:
+
+- It can only give buffers to pointers whose size is known from the game code.
+- It can not give buffers the game reads game object addresses from.
+- It can only pass `0` where a native takes a game object (`Any`).
 
 ### Vectors and rotations
 

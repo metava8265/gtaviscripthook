@@ -40,7 +40,7 @@ foreach ($space in $database.PSObject.Properties) {
                 if ($null -eq $entry.return_type -or $null -eq $entry.params) {
                         continue
                 }
-                $params = @($entry.params | ForEach-Object { ,@($_.type, $_.name, $(if ($null -ne $_.bytes) { [int]$_.bytes } else { 0 }), $(if ($null -ne $_.access) { [string]$_.access } else { "" })) })
+                $params = @($entry.params | ForEach-Object { ,@($_.type, $_.name, $(if ($null -ne $_.bytes) { [int]$_.bytes } else { 0 }), $(if ($null -ne $_.direction) { [string]$_.direction } else { "" }), ($_.objects -eq $true)) })
                 $rows.Add([pscustomobject]@{ Space = $space.Name; Name = $entry.name; Hash = [Convert]::ToUInt64($native.Name.Substring(2), 16); Result = $entry.return_type; Params = $params; Index = $rows.Count })
         }
 }
@@ -63,16 +63,24 @@ function Cells($param) {
         return 0
 }
 
+function VectorRef($param) {
+        return $param[0] -eq "Vector3*" -and @("in", "inout") -contains $param[3]
+}
+
 foreach ($row in $rows) {
         $slots = 0
         foreach ($param in $row.Params) {
                 $slots += if ($param[0] -eq "Entity" -or $param[0] -eq "Vector3") { 2 } else { 1 }
                 if ($param[2] -gt 256 -or ($param[2] -gt 0 -and -not $param[0].EndsWith("*")) -or ($param[2] -gt 0 -and @("in", "out", "inout") -notcontains $param[3])) {
-                        Write-Host ("{0} gives {1} a size of {2} bytes with access {3}, but only pointers up to 256 bytes with access in, out or inout are taken" -f $row.Name, $param[1], $param[2], $param[3])
+                        Write-Host ("{0} gives {1} a size of {2} bytes with direction {3}, but only pointers up to 256 bytes with direction in, out or inout are taken" -f $row.Name, $param[1], $param[2], $param[3])
+                        exit 1
+                }
+                if ($param[4] -and -not $param[0].EndsWith("*")) {
+                        Write-Host ("{0} marks {1} as holding game object addresses, but only pointers can" -f $row.Name, $param[1])
                         exit 1
                 }
         }
-        $refs = @($row.Params | Where-Object { (Cells $_) -gt 0 }).Count
+        $refs =@($row.Params | Where-Object { (Cells $_) -gt 0 -or (VectorRef $_) }).Count
         if ($slots -gt 32 -or $refs -gt 8) {
                 Write-Host ("{0} takes {1} argument slots and {2} sized pointers, more than the 32 and 8 a native call carries" -f $row.Name, $slots, $refs)
                 exit 1
@@ -109,6 +117,8 @@ foreach ($row in $rows) {
                 $cells = Cells $row.Params[$i]
                 if ($cells -gt 0) {
                         $cpp.Add(("                call.ref({0}, {1});" -f $names[$i], $cells))
+                } elseif (VectorRef $row.Params[$i]) {
+                        $cpp.Add(("                call.ref({0});" -f $names[$i]))
                 } else {
                         $cpp.Add(("                call.{0}({1});" -f $(if ($outs.ContainsKey($row.Params[$i][0])) { "out" } else { "put" }), $names[$i]))
                 }
@@ -151,6 +161,7 @@ foreach ($row in $rows) {
         $blood.Add("        let call = engine.Call.new()")
         $taken = @()
         $sized = @()
+        $vectors = @()
         for ($i = 0; $i -lt $row.Params.Count; $i++) {
                 $kind = $row.Params[$i][0]
                 $cells = Cells $row.Params[$i]
@@ -158,6 +169,10 @@ foreach ($row in $rows) {
                         $blood.Add(("        let {0}_bytes = engine.cells_bytes({0}, {1})" -f $names[$i], $cells))
                         $blood.Add(("        call.put_ref(mut {0}_bytes)" -f $names[$i]))
                         $sized += $names[$i]
+                } elseif (VectorRef $row.Params[$i]) {
+                        $blood.Add(("        let {0}_bytes = engine.vector_bytes({0})" -f $names[$i]))
+                        $blood.Add(("        call.put_ref(mut {0}_bytes)" -f $names[$i]))
+                        $vectors += $names[$i]
                 } elseif ($outs.ContainsKey($kind)) {
                         $blood.Add(("        call.out_{0}({1})" -f $outs[$kind], $names[$i]))
                         $taken += ,@($outs[$kind], $names[$i])
@@ -170,6 +185,9 @@ foreach ($row in $rows) {
         $blood.Add(("        call.run(0x{0:X16})" -f $row.Hash))
         foreach ($name in $sized) {
                 $blood.Add(("        engine.bytes_cells({0}_bytes, mut {0})" -f $name))
+        }
+        foreach ($name in $vectors) {
+                $blood.Add(("        {0} = engine.bytes_vector({0}_bytes)" -f $name))
         }
         for ($slot = 0; $slot -lt $taken.Count; $slot++) {
                 $blood.Add(("        {0} = call.took_{1}({2})" -f $taken[$slot][1], $taken[$slot][0], $slot))
@@ -211,6 +229,13 @@ foreach ($row in $rows) {
         if ($pinned.Count -gt 0) {
                 $cs.Add(("                fixed (Any* {0}) {{" -f (($pinned | ForEach-Object { "{0}_at = {0}" -f $_[0] }) -join ", ")))
         }
+        $vectors = @()
+        for ($i = 0; $i -lt $row.Params.Count; $i++) {
+                if (VectorRef $row.Params[$i]) {
+                        $vectors += $names[$i]
+                        $cs.Add(("                Any* {0}_at = stackalloc Any[2];" -f $names[$i]))
+                }
+        }
         $cs.Add("                NativeCall call = default;")
         $taken = @()
         for ($i = 0; $i -lt $row.Params.Count; $i++) {
@@ -218,6 +243,8 @@ foreach ($row in $rows) {
                 $cells = Cells $row.Params[$i]
                 if ($cells -gt 0) {
                         $cs.Add(("                call.Ref({0}_at, {1});" -f $names[$i], $cells))
+                } elseif (VectorRef $row.Params[$i]) {
+                        $cs.Add(("                call.Ref({0}, {0}_at);" -f $names[$i]))
                 } elseif ($outs.ContainsKey($kind)) {
                         $cs.Add(("                call.Out({0});" -f $names[$i]))
                         $taken += ,@($outs[$kind], $names[$i])
@@ -228,7 +255,7 @@ foreach ($row in $rows) {
         $run = "call.{0}(0x{1:X16}ul)" -f $csRuns[$row.Result], $row.Hash
         if ($row.Result -eq "void") {
                 $cs.Add("                $run;")
-        } elseif ($taken.Count -eq 0) {
+        } elseif ($taken.Count + $vectors.Count -eq 0) {
                 $cs.Add("                return $run;")
         } else {
                 $cs.Add(("                {0} result = {1};" -f $csResults[$row.Result], $run))
@@ -236,7 +263,10 @@ foreach ($row in $rows) {
         for ($slot = 0; $slot -lt $taken.Count; $slot++) {
                 $cs.Add(("                {0} = call.{1}({2});" -f $taken[$slot][1], $csTakes[$taken[$slot][0]], $slot))
         }
-        if ($row.Result -ne "void" -and $taken.Count -gt 0) {
+        foreach ($name in $vectors) {
+                $cs.Add(("                {0} = NativeCall.Vector({0}_at[0], {0}_at[1]);" -f $name))
+        }
+        if ($row.Result -ne "void" -and $taken.Count + $vectors.Count -gt 0) {
                 $cs.Add("                return result;")
         }
         if ($pinned.Count -gt 0) {
@@ -254,16 +284,28 @@ if ($null -ne $space) {
 
 $layout = New-Object System.Collections.Generic.List[string]
 $sizes = New-Object System.Collections.Generic.List[string]
-$layout.AddRange([string[]]@("static const struct { u64 hash; u32 cells; u32 pointers; u32 objects; } module_layouts[] = {"))
+$layout.AddRange([string[]]@("static const struct { u64 hash; u32 cells; u32 pointers; u32 objects; u32 texts; u32 sized; u32 addresses; } module_layouts[] = {"))
 foreach ($row in ($rows | Sort-Object Hash)) {
         $cell = 0
         $pointers = 0
         $objects = 0
+        $texts = 0
+        $sized = 0
+        $addresses = 0
         foreach ($param in $row.Params) {
                 if ($param[0].EndsWith("*") -or $param[0].EndsWith("&")) {
                         $pointers = $pointers -bor (1 -shl $cell)
                 }
-                if ((Cells $param) -gt 0) {
+                if ($param[0] -eq "const char*") {
+                        $texts = $texts -bor (1 -shl $cell)
+                }
+                if ($param[2] -gt 0) {
+                        $sized = $sized -bor (1 -shl $cell)
+                }
+                if ($param[4]) {
+                        $addresses = $addresses -bor (1 -shl $cell)
+                }
+                if ((Cells $param) -gt 0 -or (VectorRef $param)) {
                         $sizes.Add(("        {{ 0x{0:X16}ull, {1}, {2}, {3} }}," -f $row.Hash, $cell, $param[2], @{ "in" = 1; "out" = 2; "inout" = 3 }[$param[3]]))
                 }
                 if ($param[0] -eq "Any") {
@@ -271,9 +313,9 @@ foreach ($row in ($rows | Sort-Object Hash)) {
                 }
                 $cell += if ($param[0] -eq "Entity" -or $param[0] -eq "Vector3") { 2 } else { 1 }
         }
-        $layout.Add(("        {{ 0x{0:X16}ull, {1}, 0x{2:X}u, 0x{3:X}u }}," -f $row.Hash, $cell, $pointers, $objects))
+        $layout.Add(("        {{ 0x{0:X16}ull, {1}, 0x{2:X}u, 0x{3:X}u, 0x{4:X}u, 0x{5:X}u, 0x{6:X}u }}," -f $row.Hash, $cell, $pointers, $objects, $texts, $sized, $addresses))
 }
-$layout.AddRange([string[]]@("};", "", "static const struct { u64 hash; u32 cell; u32 bytes; u32 access; } module_sizes[] = {"))
+$layout.AddRange([string[]]@("};", "", "static const struct { u64 hash; u32 cell; u32 bytes; u32 direction; } module_sizes[] = {"))
 $layout.AddRange([string[]]$sizes)
 if ($sizes.Count -eq 0) {
         $layout.Add("        { 0, 0, 0, 0 },")

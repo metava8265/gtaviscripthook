@@ -546,8 +546,8 @@ static wasm_trap_t *module_metadata(void *env, wasmtime_caller_t *caller, wasmti
 static wasm_trap_t *module_global(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
 {
         (void)count;
-        u32 width = (u32)args[2].i32;
-        u32 at = (u32)args[3].i32;
+        u32 at = (u32)args[2].i32;
+        u32 width = (u32)args[3].i32;
         bool write = args[4].i32 != 0;
         u8 *global = natives_global((u32)args[0].i32, (u32)args[1].i32, width);
         size_t size = 0;
@@ -618,24 +618,32 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
         }
         u32 reffed = 0;
         u32 bytes[8];
-        u32 access[8];
+        u32 direction[8];
         for (u32 k = 0; k < refs; k++) {
                 reffed |= 1u << module_refs[k].index;
                 bytes[k] = module_refs[k].size;
-                access[k] = 3;
+                direction[k] = 3;
                 bool sized = false;
                 for (size_t m = first; m < sizeof module_sizes / sizeof *module_sizes && module_sizes[m].hash == hash && !sized; m++) {
                         sized = module_sizes[m].cell == module_refs[k].index;
                         bytes[k] = sized ? module_sizes[m].bytes : bytes[k];
-                        access[k] = sized ? module_sizes[m].access : access[k];
+                        direction[k] = sized ? module_sizes[m].direction : direction[k];
                 }
                 if (!resource->trusted && (!sized || module_refs[k].size < bytes[k] || module_refs[k].index >= given)) {
                         return module_trap("a native call gave a buffer where the native takes none, or one smaller than the bytes the native reads or writes there");
                 }
         }
         for (u32 i = 0; i < given && !resource->trusted; i++) {
-                if ((module_layouts[low].pointers >> i & 1) && !((outs | texted | reffed) >> i & 1)) {
-                        return module_trap("a native call put a value of its own where the native takes a pointer, which only the SDK fills");
+                bool text = module_layouts[low].texts >> i & 1;
+                bool buffer = (module_layouts[low].pointers >> i & 1) && !text;
+                if (text != (bool)(texted >> i & 1) || buffer != (bool)((outs | reffed) >> i & 1)) {
+                        return module_trap("a native call put a value of its own where the native takes a pointer or text, or a buffer or text where it takes a value");
+                }
+                if (buffer && !(module_layouts[low].sized >> i & 1)) {
+                        return module_trap("a native call gave a buffer to a pointer whose use by the game is not verified yet, which only trusted resources may do");
+                }
+                if (module_layouts[low].addresses >> i & 1) {
+                        return module_trap("a native call gave a buffer the game reads game object addresses from, which only trusted resources may do");
                 }
                 if ((module_layouts[low].objects >> i & 1) && call[i] != 0) {
                         return module_trap("a native call passed a game object address, which resources can't make, so only 0 is taken there");
@@ -649,7 +657,7 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
         static _Alignas(16) u8 held[8][256];
         for (u32 k = 0; k < refs; k++) {
                 memset(held[k], 0, sizeof held[k]);
-                if (access[k] & 1) {
+                if (direction[k] & 1) {
                         memcpy(held[k], memory + module_refs[k].at, bytes[k]);
                 }
                 call[module_refs[k].index] = (u64)(uintptr_t)held[k];
@@ -676,7 +684,7 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
                 memcpy(memory + out + 32 + 16 * k, scratch[k], 16);
         }
         for (u32 k = 0; k < refs; k++) {
-                if (access[k] & 2) {
+                if (direction[k] & 2) {
                         memcpy(memory + module_refs[k].at, held[k], bytes[k]);
                 }
         }

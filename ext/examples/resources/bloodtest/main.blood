@@ -19,6 +19,10 @@ pub fn start() -> State needs { engine.Host } {
         let seen = engine.storage_get("seen") ?? "never"
         let _ = engine.storage_set("seen", "before")
         engine.log("storage seen ${seen} keys ${engine.storage_count()}")
+        match engine.get_global_int("shared", 0) {
+                .Some(v) => engine.log("bloodtest shared global 0 ${v}")
+                .None => engine.log("bloodtest shared global 0 unreadable")
+        }
         State { every: engine.set_interval(5000) }
 }
 

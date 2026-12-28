@@ -449,7 +449,7 @@ internal static unsafe class EngineHost {
 
         [DllImport("engine", EntryPoint = "global")]
         [WasmImportLinkage]
-        public static extern int Global(uint hash, uint offset, uint width, void* data, int write);
+        public static extern int Global(uint hash, uint offset, void* data, uint width, int write);
 
         [DllImport("engine", EntryPoint = "task_status")]
         [WasmImportLinkage]
@@ -529,6 +529,15 @@ public unsafe struct NativeCall {
                 args[count++] = 0;
         }
 
+        public void Ref(Vector3 value, Any* cells)
+        {
+                cells[0] = BitConverter.SingleToUInt32Bits(value.X) | (ulong)BitConverter.SingleToUInt32Bits(value.Y) << 32;
+                cells[1] = BitConverter.SingleToUInt32Bits(value.Z);
+                Ref(cells, 2);
+        }
+
+        public static Vector3 Vector(ulong low, ulong high) => new Vector3(BitConverter.UInt32BitsToSingle((uint)low), BitConverter.UInt32BitsToSingle((uint)(low >> 32)), BitConverter.UInt32BitsToSingle((uint)high));
+
         public void Out(ulong initial)
         {
                 outs |= 1u << (int)count;
@@ -602,7 +611,7 @@ public unsafe struct NativeCall {
         public Vector3 RunVector(ulong hash)
         {
                 Invoke(hash);
-                return new Vector3(BitConverter.UInt32BitsToSingle((uint)results[0]), BitConverter.UInt32BitsToSingle((uint)(results[0] >> 32)), BitConverter.UInt32BitsToSingle((uint)results[1]));
+                return Vector(results[0], results[1]);
         }
 
         public ulong TookAny(int slot) => results[4 + 2 * slot];
@@ -615,7 +624,7 @@ public unsafe struct NativeCall {
 
         public Entity TookEntity(int slot) => new Entity(results[4 + 2 * slot], results[5 + 2 * slot]);
 
-        public Vector3 TookVector(int slot) => new Vector3(BitConverter.UInt32BitsToSingle((uint)results[4 + 2 * slot]), BitConverter.UInt32BitsToSingle((uint)(results[4 + 2 * slot] >> 32)), BitConverter.UInt32BitsToSingle((uint)results[5 + 2 * slot]));
+        public Vector3 TookVector(int slot) => Vector(results[4 + 2 * slot], results[5 + 2 * slot]);
 }
 
 public static unsafe class Engine {
@@ -1394,13 +1403,13 @@ public static unsafe class Engine {
         public static T? GetGlobal<T>(string script, uint offset) where T : unmanaged
         {
                 T value = default;
-                if (sizeof(T) > 16 || EngineHost.Global(Joaat(script), offset, (uint)sizeof(T), &value, 0) == 0) {
+                if (sizeof(T) > 16 || EngineHost.Global(Joaat(script), offset, &value, (uint)sizeof(T), 0) == 0) {
                         return null;
                 }
                 return value;
         }
 
-        public static bool SetGlobal<T>(string script, uint offset, T value) where T : unmanaged => sizeof(T) <= 16 && EngineHost.Global(Joaat(script), offset, (uint)sizeof(T), &value, 1) != 0;
+        public static bool SetGlobal<T>(string script, uint offset, T value) where T : unmanaged => sizeof(T) <= 16 && EngineHost.Global(Joaat(script), offset, &value, (uint)sizeof(T), 1) != 0;
 
         public static Func<bool> On(string name, Action handler) => Listen(name, false, args => handler());
 

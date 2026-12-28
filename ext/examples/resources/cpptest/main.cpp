@@ -31,6 +31,10 @@ Resource
         int clone = _UNNAMED::_CLONE_PED_ASYNC(PLAYER::PLAYER_PED_ID(), 0, 1, 0, 1, 0, 0);
         engine::onTaskEnd(clone, [](const engine::TaskEnd &end) {
                 engine::log("task clone ended with status", end.status, "bytes", end.data.size(), "ped", end.entity(), "exists", ENTITY::DOES_ENTITY_EXIST(end.entity()));
+                Entity ped = end.entity();
+                Any held[2] = { ped.words[0], ped.words[1] };
+                PED::DELETE_PED(held);
+                engine::log("clone deleted, exists", ENTITY::DOES_ENTITY_EXIST(ped), "handle now", held[0], held[1]);
         });
         engine::log("task numbers", waited, held, clone);
         int runs = std::stoi(engine::storage::get("runs").value_or("0")) + 1;
@@ -50,5 +54,7 @@ Resource
                 engine::log("this script hash", (uint32_t)SCRIPT::GET_HASH_OF_THIS_SCRIPT_NAME(), "shared is", engine::joaat("shared"), "thread", SCRIPT::GET_ID_OF_THIS_THREAD());
                 engine::Result pong = engine::callExport("bloodtest", "ping");
                 engine::log("bloodtest's ping export answered", pong.ok ? pong.value.asText() : pong.error);
+                std::optional<int> shared = engine::getGlobal<int>("shared", 0);
+                engine::log("shared global 0", shared ? std::to_string(*shared) : "unreadable");
         });
 }
