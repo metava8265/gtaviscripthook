@@ -1,5 +1,41 @@
 {
         "CLOCK": {
+                "0x3ABB7F5A20D02869": {
+                        "name": "GET_CLOCK_DAY_OF_MONTH",
+                        "jhash": "",
+                        "params": [],
+                        "return_type": "int"
+                },
+                "0x3D4E6E6637D30DF7": {
+                        "name": "GET_CLOCK_HOURS",
+                        "jhash": "",
+                        "params": [],
+                        "return_type": "int"
+                },
+                "0x47DC2440B1E9DDCE": {
+                        "name": "GET_CLOCK_MINUTES",
+                        "jhash": "",
+                        "params": [],
+                        "return_type": "int"
+                },
+                "0x86154E53D2BB1703": {
+                        "name": "GET_CLOCK_MONTH",
+                        "jhash": "",
+                        "params": [],
+                        "return_type": "int"
+                },
+                "0x9D4A0F7F49EFE541": {
+                        "name": "GET_CLOCK_SECONDS",
+                        "jhash": "",
+                        "params": [],
+                        "return_type": "int"
+                },
+                "0x73B5B7451EC9235D": {
+                        "name": "GET_CLOCK_YEAR",
+                        "jhash": "",
+                        "params": [],
+                        "return_type": "int"
+                },
                 "0x587B1BAA6FCC752B": {
                         "name": "GET_POSIX_TIME",
                         "jhash": "",
@@ -42,6 +78,48 @@
                                 }
                         ],
                         "return_type": "void"
+                },
+                "0xA9D6BE1DFD52CF6D": {
+                        "name": "SET_CLOCK_DATE",
+                        "jhash": "",
+                        "params": [
+                                {
+                                        "type": "int",
+                                        "name": "p0"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p1"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p2"
+                                }
+                        ],
+                        "return_type": "void"
+                },
+                "0x04D21127C5AD3A60": {
+                        "name": "SET_CLOCK_TIME",
+                        "jhash": "",
+                        "params": [
+                                {
+                                        "type": "int",
+                                        "name": "p0"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p1"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p2"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p3"
+                                }
+                        ],
+                        "return_type": "void"
                 }
         },
         "ENTITY": {
@@ -70,6 +148,58 @@
                                 }
                         ],
                         "return_type": "Vector3"
+                },
+                "0x3BD903475A3C78C9": {
+                        "name": "SET_ENTITY_INVINCIBLE",
+                        "jhash": "",
+                        "params": [
+                                {
+                                        "type": "Entity",
+                                        "name": "p0"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p1"
+                                }
+                        ],
+                        "return_type": "void"
+                }
+        },
+        "FIRE": {
+                "0x9B2B2FE927B56E85": {
+                        "name": "ADD_OWNED_EXPLOSION",
+                        "jhash": "",
+                        "params": [
+                                {
+                                        "type": "Entity",
+                                        "name": "p0"
+                                },
+                                {
+                                        "type": "Vector3",
+                                        "name": "p1"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p2"
+                                },
+                                {
+                                        "type": "float",
+                                        "name": "p3"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p4"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p5"
+                                },
+                                {
+                                        "type": "float",
+                                        "name": "p6"
+                                }
+                        ],
+                        "return_type": "void"
                 }
         },
         "NETWORK": {
@@ -103,11 +233,39 @@
                 }
         },
         "PLAYER": {
+                "0x1D4867B52FB3052E": {
+                        "name": "GET_MAX_WANTED_LEVEL",
+                        "jhash": "",
+                        "params": [],
+                        "return_type": "int"
+                },
+                "0x2DFE46C8D8A0DAA1": {
+                        "name": "GET_PLAYER_PED",
+                        "jhash": "",
+                        "params": [
+                                {
+                                        "type": "int",
+                                        "name": "p0"
+                                }
+                        ],
+                        "return_type": "Entity"
+                },
                 "0x6471F11FF69D8A77": {
                         "name": "PLAYER_PED_ID",
                         "jhash": "",
                         "params": [],
                         "return_type": "Entity"
+                },
+                "0x11DC91E6D75B42D3": {
+                        "name": "SET_MAX_WANTED_LEVEL",
+                        "jhash": "",
+                        "params": [
+                                {
+                                        "type": "int",
+                                        "name": "p0"
+                                }
+                        ],
+                        "return_type": "void"
                 }
         },
         "SCRIPT": {
@@ -122,6 +280,52 @@
                         "jhash": "",
                         "params": [],
                         "return_type": "int"
+                }
+        },
+        "TASK": {
+                "0xEE3A097B6582F6EB": {
+                        "name": "TASK_WARP_PED_INTO_VEHICLE",
+                        "jhash": "",
+                        "params": [
+                                {
+                                        "type": "Entity",
+                                        "name": "p0"
+                                },
+                                {
+                                        "type": "Entity",
+                                        "name": "p1"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p2"
+                                }
+                        ],
+                        "return_type": "void"
+                }
+        },
+        "VEHICLE": {
+                "0x3465D18749B305EB": {
+                        "name": "SET_VEHICLE_ENGINE_ON",
+                        "jhash": "",
+                        "params": [
+                                {
+                                        "type": "Entity",
+                                        "name": "p0"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p1"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p2"
+                                },
+                                {
+                                        "type": "int",
+                                        "name": "p3"
+                                }
+                        ],
+                        "return_type": "void"
                 }
         },
         "WATER": {
@@ -1943,29 +2147,6 @@
                                 {
                                         "type": "BOOL",
                                         "name": "p1"
-                                }
-                        ],
-                        "return_type": "void"
-                },
-                "0x04D21127C5AD3A60": {
-                        "name": "_0X04D21127C5AD3A60",
-                        "jhash": "",
-                        "params": [
-                                {
-                                        "type": "int",
-                                        "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p2"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p3"
                                 }
                         ],
                         "return_type": "void"
@@ -7535,17 +7716,6 @@
                         ],
                         "return_type": "int"
                 },
-                "0x11DC91E6D75B42D3": {
-                        "name": "_0X11DC91E6D75B42D3",
-                        "jhash": "",
-                        "params": [
-                                {
-                                        "type": "int",
-                                        "name": "p0"
-                                }
-                        ],
-                        "return_type": "void"
-                },
                 "0x11DD6E37C5F07D09": {
                         "name": "_0X11DD6E37C5F07D09",
                         "jhash": "",
@@ -12522,12 +12692,6 @@
                                 }
                         ],
                         "return_type": "BOOL"
-                },
-                "0x1D4867B52FB3052E": {
-                        "name": "_0X1D4867B52FB3052E",
-                        "jhash": "",
-                        "params": [],
-                        "return_type": "int"
                 },
                 "0x1D5E427E8092F3F2": {
                         "name": "_0X1D5E427E8092F3F2",
@@ -19431,17 +19595,6 @@
                         ],
                         "return_type": "void"
                 },
-                "0x2DFE46C8D8A0DAA1": {
-                        "name": "_0X2DFE46C8D8A0DAA1",
-                        "jhash": "",
-                        "params": [
-                                {
-                                        "type": "int",
-                                        "name": "p0"
-                                }
-                        ],
-                        "return_type": "Entity"
-                },
                 "0x2E0E737BE23808C2": {
                         "name": "_0X2E0E737BE23808C2",
                         "jhash": "",
@@ -21813,29 +21966,6 @@
                                 }
                         ],
                         "return_type": "int"
-                },
-                "0x3465D18749B305EB": {
-                        "name": "_0X3465D18749B305EB",
-                        "jhash": "",
-                        "params": [
-                                {
-                                        "type": "Entity",
-                                        "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p2"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p3"
-                                }
-                        ],
-                        "return_type": "void"
                 },
                 "0x3478D513180FEE2F": {
                         "name": "_0X3478D513180FEE2F",
@@ -24362,12 +24492,6 @@
                         ],
                         "return_type": "void"
                 },
-                "0x3ABB7F5A20D02869": {
-                        "name": "_0X3ABB7F5A20D02869",
-                        "jhash": "",
-                        "params": [],
-                        "return_type": "int"
-                },
                 "0x3ABE57D595F9AD3F": {
                         "name": "_0X3ABE57D595F9AD3F",
                         "jhash": "",
@@ -24874,21 +24998,6 @@
                                 }
                         ],
                         "return_type": "int"
-                },
-                "0x3BD903475A3C78C9": {
-                        "name": "_0X3BD903475A3C78C9",
-                        "jhash": "",
-                        "params": [
-                                {
-                                        "type": "Entity",
-                                        "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
-                                }
-                        ],
-                        "return_type": "void"
                 },
                 "0x3BDA92CAF145DB56": {
                         "name": "_0X3BDA92CAF145DB56",
@@ -25559,12 +25668,6 @@
                                 }
                         ],
                         "return_type": "void"
-                },
-                "0x3D4E6E6637D30DF7": {
-                        "name": "_0X3D4E6E6637D30DF7",
-                        "jhash": "",
-                        "params": [],
-                        "return_type": "int"
                 },
                 "0x3D56226E656A4724": {
                         "name": "_0X3D56226E656A4724",
@@ -29961,12 +30064,6 @@
                                 }
                         ],
                         "return_type": "void"
-                },
-                "0x47DC2440B1E9DDCE": {
-                        "name": "_0X47DC2440B1E9DDCE",
-                        "jhash": "",
-                        "params": [],
-                        "return_type": "int"
                 },
                 "0x47E1A0E4C2A8730C": {
                         "name": "_0X47E1A0E4C2A8730C",
@@ -48091,12 +48188,6 @@
                         ],
                         "return_type": "void"
                 },
-                "0x73B5B7451EC9235D": {
-                        "name": "_0X73B5B7451EC9235D",
-                        "jhash": "",
-                        "params": [],
-                        "return_type": "int"
-                },
                 "0x73B63EE760593425": {
                         "name": "_0X73B63EE760593425",
                         "jhash": "",
@@ -55430,12 +55521,6 @@
                                 }
                         ],
                         "return_type": "void"
-                },
-                "0x86154E53D2BB1703": {
-                        "name": "_0X86154E53D2BB1703",
-                        "jhash": "",
-                        "params": [],
-                        "return_type": "int"
                 },
                 "0x86172DA55B3ACE36": {
                         "name": "_0X86172DA55B3ACE36",
@@ -64191,41 +64276,6 @@
                         ],
                         "return_type": "void"
                 },
-                "0x9B2B2FE927B56E85": {
-                        "name": "_0X9B2B2FE927B56E85",
-                        "jhash": "",
-                        "params": [
-                                {
-                                        "type": "Entity",
-                                        "name": "p0"
-                                },
-                                {
-                                        "type": "Vector3",
-                                        "name": "p1"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p2"
-                                },
-                                {
-                                        "type": "float",
-                                        "name": "p3"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p4"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p5"
-                                },
-                                {
-                                        "type": "float",
-                                        "name": "p6"
-                                }
-                        ],
-                        "return_type": "void"
-                },
                 "0x9B2B5774602469A3": {
                         "name": "_0X9B2B5774602469A3",
                         "jhash": "",
@@ -65045,12 +65095,6 @@
                         "jhash": "",
                         "params": null,
                         "return_type": null
-                },
-                "0x9D4A0F7F49EFE541": {
-                        "name": "_0X9D4A0F7F49EFE541",
-                        "jhash": "",
-                        "params": [],
-                        "return_type": "int"
                 },
                 "0x9D56A17DE82BD0C7": {
                         "name": "_0X9D56A17DE82BD0C7",
@@ -69998,25 +70042,6 @@
                         "jhash": "",
                         "params": [],
                         "return_type": "BOOL"
-                },
-                "0xA9D6BE1DFD52CF6D": {
-                        "name": "_0XA9D6BE1DFD52CF6D",
-                        "jhash": "",
-                        "params": [
-                                {
-                                        "type": "int",
-                                        "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p2"
-                                }
-                        ],
-                        "return_type": "void"
                 },
                 "0xA9E47CBABF8E33DD": {
                         "name": "_0XA9E47CBABF8E33DD",
@@ -100236,25 +100261,6 @@
                                 {
                                         "type": "int",
                                         "name": "p4"
-                                }
-                        ],
-                        "return_type": "void"
-                },
-                "0xEE3A097B6582F6EB": {
-                        "name": "_0XEE3A097B6582F6EB",
-                        "jhash": "",
-                        "params": [
-                                {
-                                        "type": "Entity",
-                                        "name": "p0"
-                                },
-                                {
-                                        "type": "Entity",
-                                        "name": "p1"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p2"
                                 }
                         ],
                         "return_type": "void"
