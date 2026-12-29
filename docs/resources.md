@@ -47,8 +47,10 @@ A resource that runs out of fuel, or runs for more than 0.5 s, stops until it is
 
 Two natives are held back:
 
-- `PED::_CHANGE_PED_DEFERRED_VALUE` is refused for every resource, since the game writes through its buffer after the call.
-- `_INVOKE_SCRIPT_THREAD_METHOD` runs a game script function, so it takes `trusted = true`.
+| Native | Who can call it | Why |
+| --- | --- | --- |
+| `PED::_CHANGE_PED_DEFERRED_VALUE` | No resource | The game writes to its buffer after the call |
+| `_INVOKE_SCRIPT_THREAD_METHOD` | Trusted only | It runs a game script function |
 
 Only trust a resource you wrote or read.
 
@@ -64,7 +66,10 @@ An empty resource name reads the metadata of the resource asking.
 
 This compiles one `.c`, `.cpp`, `.blood` or `.cs` file into a `.wasm` next to it.
 
-On first use it downloads [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) and [Blood](https://github.com/anomalyco/blood) into `build/`.
+On first use it downloads these into `build/`:
+
+- [wasi-sdk](https://github.com/WebAssembly/wasi-sdk)
+- [Blood](https://github.com/anomalyco/blood)
 
 A `.cs` file also downloads the [.NET SDK](https://dotnet.microsoft.com/) and the wasi-sdk version .NET needs.
 
@@ -129,7 +134,7 @@ The `Resource` block runs once when the resource starts.
 | `engine::storage::clear()` | Forget every value |
 | `engine::storage::count()` | How many keys are kept |
 | `engine::storage::key(index)` | The key at an index, keys in byte order |
-| `engine::onTaskEnd(task, fn)` | Run `fn` with a `TaskEnd` when a task ends, see [Async natives](#async-natives) |
+| `engine::onTaskEnd(task, fn)` | Run `fn` with a `TaskEnd` when a task ends |
 | `engine::cancelTask(task)` | Ask the game to cancel a task |
 
 `on` and `once` return a function that stops listening.
@@ -295,7 +300,8 @@ See [hooktest](../ext/examples/resources/hooktest/main.c) for natives from C.
 - stdout goes to the log as info.
 - stderr goes to the log as errors.
 - The C++ SDK sends stdout at the end of each line.
-- C without the SDK holds stdout until `fflush(stdout)`, or call `setvbuf(stdout, NULL, _IOLBF, 0)` in `__engine_start`.
+- C without the SDK holds stdout until `fflush(stdout)`.
+- For lines right away, call `setvbuf(stdout, NULL, _IOLBF, 0)` in `__engine_start`.
 
 ### Async natives
 
@@ -390,7 +396,8 @@ In C# it is `Engine.Storage`: `Get`, `Set`, `Remove`, `Clear`, `Count` and `Key`
 
 Some natives read or write more than 8 bytes behind one argument, such as a record of 48 bytes.
 
-- Such an argument is an array of cells, 8 bytes each: `Any (&name)[6]` in C++, `Any[]` in C# and `[u64]` in Blood.
+- Such an argument is an array of 8-byte cells.
+- C++ takes `Any (&name)[6]`, C# `Any[]` and Blood `[u64]`.
 - The scripthook copies in the bytes the native reads, and copies back the bytes it writes.
 - A shorter array throws in C#, and a smaller buffer is refused.
 - Other pointers, such as `int *` and `Vector3 *`, work as before.
@@ -430,7 +437,8 @@ Mouse buttons are keys too: `0x01` left, `0x02` right, `0x04` middle, `0x05` and
 
 - Keys, buttons, the wheel, mouse motion and typed text come from the messages of the game window.
 - A press shorter than a frame still counts once.
-- Keys read as up, and nothing moves or is typed, while the F7 console has focus or the game window is not in front.
+- Keys read as up while the F7 console has focus.
+- Keys also read as up while the game window is not in front.
 
 ### Script globals
 

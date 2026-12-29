@@ -236,7 +236,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "p0"
+                                        "name": "p0",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -4825,7 +4826,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -9609,7 +9611,7 @@
                                         "name": "i2"
                                 },
                                 {
-                                        "type": "Any*",
+                                        "type": "Any",
                                         "name": "ref3"
                                 }
                         ],
@@ -9627,7 +9629,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "ref0"
+                                        "name": "ref0",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -10076,7 +10079,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "ref0"
+                                        "name": "ref0",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -10350,7 +10354,10 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "ref0"
+                                        "name": "ref0",
+                                        "bytes": 8,
+                                        "direction": "in",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -16037,7 +16044,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p1"
+                                        "name": "p1",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -16098,7 +16106,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -16461,7 +16470,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p2"
+                                        "name": "p2",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -16480,7 +16490,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p1"
+                                        "name": "p1",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -16521,7 +16532,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p1"
+                                        "name": "p1",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -16562,7 +16574,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p1"
+                                        "name": "p1",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -16585,7 +16598,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p2"
+                                        "name": "p2",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -16735,7 +16749,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p2"
+                                        "name": "p2",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -16826,7 +16841,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "any2"
+                                        "name": "any2",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -19858,7 +19874,9 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "bytes": 8,
+                                        "direction": "out"
                                 },
                                 {
                                         "type": "Any*",
@@ -24522,7 +24540,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "any1"
+                                        "name": "any1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -35660,7 +35679,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "bytes": 36,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "void"
@@ -38593,7 +38614,9 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "bytes": 48,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "void"
@@ -38780,7 +38803,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "bytes": 49,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "int"
@@ -39671,7 +39696,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "bytes": 40,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "BOOL"
@@ -40915,92 +40942,92 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
-                                        "name": "any0"
+                                        "type": "u64",
+                                        "name": "u0"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any1"
+                                        "type": "u64",
+                                        "name": "u1"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any2"
+                                        "type": "u64",
+                                        "name": "u2"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any3"
+                                        "type": "u64",
+                                        "name": "u3"
                                 },
                                 {
-                                        "type": "Any*",
-                                        "name": "ref4"
+                                        "type": "u64",
+                                        "name": "u4"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any5"
+                                        "type": "u64",
+                                        "name": "u5"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any6"
+                                        "type": "u64",
+                                        "name": "u6"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any7"
+                                        "type": "u64",
+                                        "name": "u7"
                                 },
                                 {
-                                        "type": "Any*",
-                                        "name": "ref8"
+                                        "type": "u64",
+                                        "name": "u8"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any9"
+                                        "type": "u64",
+                                        "name": "u9"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any10"
+                                        "type": "u64",
+                                        "name": "u10"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any11"
+                                        "type": "u64",
+                                        "name": "u11"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any12"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any13"
+                                        "type": "u64",
+                                        "name": "u13"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any14"
+                                        "type": "u64",
+                                        "name": "u14"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any15"
+                                        "type": "u64",
+                                        "name": "u15"
                                 },
                                 {
-                                        "type": "Any*",
-                                        "name": "ref16"
+                                        "type": "Any",
+                                        "name": "any16"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any17"
+                                        "type": "u64",
+                                        "name": "u17"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any18"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any19"
+                                        "type": "u64",
+                                        "name": "u19"
                                 },
                                 {
-                                        "type": "Any*",
-                                        "name": "ref20"
+                                        "type": "u64",
+                                        "name": "u20"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "i21"
+                                        "type": "u64",
+                                        "name": "u21"
                                 }
                         ],
                         "return_type": "int"
@@ -42657,7 +42684,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "Any*",
+                                        "type": "Any",
                                         "name": "ref1"
                                 }
                         ],
@@ -45640,12 +45667,8 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
-                                        "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
+                                        "type": "Vector3",
+                                        "name": "vec0"
                                 },
                                 {
                                         "type": "float",
@@ -45653,7 +45676,10 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p3"
+                                        "name": "p3",
+                                        "bytes": 8,
+                                        "direction": "inout",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "int"
@@ -48505,7 +48531,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "p0"
+                                        "name": "p0",
+                                        "bytes": 68,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "int"
@@ -48961,7 +48989,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "p0"
+                                        "name": "p0",
+                                        "bytes": 68,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "int"
@@ -49403,7 +49433,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "p0"
+                                        "name": "p0",
+                                        "bytes": 68,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "void"
@@ -49414,7 +49446,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "p0"
+                                        "name": "p0",
+                                        "bytes": 68,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "void"
@@ -59284,52 +59318,52 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
-                                        "name": "any0"
+                                        "type": "u64",
+                                        "name": "u0"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any1"
+                                        "type": "u64",
+                                        "name": "u1"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any2"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any3"
+                                        "type": "u64",
+                                        "name": "u3"
                                 },
                                 {
-                                        "type": "Any*",
-                                        "name": "ref4"
+                                        "type": "u64",
+                                        "name": "u4"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any5"
+                                        "type": "u64",
+                                        "name": "u5"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any6"
+                                        "type": "u64",
+                                        "name": "u6"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any7"
+                                        "type": "u64",
+                                        "name": "u7"
                                 },
                                 {
-                                        "type": "Any*",
-                                        "name": "ref8"
+                                        "type": "u64",
+                                        "name": "u8"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any9"
+                                        "type": "u64",
+                                        "name": "u9"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any10"
+                                        "type": "u64",
+                                        "name": "u10"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "any11"
+                                        "type": "u64",
+                                        "name": "u11"
                                 },
                                 {
                                         "type": "int",
@@ -66004,7 +66038,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref2"
+                                        "name": "ref2",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -66243,7 +66278,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -66258,7 +66294,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "any1"
+                                        "name": "any1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -66280,7 +66317,7 @@
                                         "name": "p2"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "p3"
                                 },
                                 {
@@ -66315,7 +66352,7 @@
                                         "name": "p2"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "p3"
                                 },
                                 {
@@ -68816,7 +68853,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "ref0"
+                                        "name": "ref0",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "int"
@@ -81825,7 +81863,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref2"
+                                        "name": "ref2",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "int"
@@ -81852,7 +81891,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p4"
+                                        "name": "p4",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "int"
@@ -81947,7 +81987,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
@@ -82386,7 +82427,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "int"
@@ -82422,7 +82464,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "any1"
+                                        "name": "any1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
@@ -82495,7 +82538,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "any1"
+                                        "name": "any1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
@@ -82585,7 +82629,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "any1"
+                                        "name": "any1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
@@ -82885,7 +82930,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "int"
@@ -82950,7 +82996,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref2"
+                                        "name": "ref2",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
@@ -83347,7 +83394,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "ref0"
+                                        "name": "ref0",
+                                        "bytes": 32,
+                                        "direction": "in"
                                 },
                                 {
                                         "type": "int",
@@ -83403,7 +83452,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "any1"
+                                        "name": "any1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
@@ -84399,7 +84449,9 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "bytes": 123,
+                                        "direction": "in"
                                 }
                         ],
                         "return_type": "int"
@@ -90201,7 +90253,10 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "bytes": 8,
+                                        "direction": "inout",
+                                        "objects": true
                                 },
                                 {
                                         "type": "float",
@@ -90236,7 +90291,10 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "bytes": 8,
+                                        "direction": "inout",
+                                        "objects": true
                                 },
                                 {
                                         "type": "int",
@@ -90356,7 +90414,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "objects": true
                                 },
                                 {
                                         "type": "Entity",
@@ -90771,7 +90830,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "objects": true
                                 },
                                 {
                                         "type": "Any*",
@@ -90866,7 +90926,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
@@ -90881,7 +90942,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
@@ -94226,7 +94288,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "p4"
+                                        "name": "p4",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -96521,7 +96584,9 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref1"
+                                        "name": "ref1",
+                                        "bytes": 8,
+                                        "direction": "out"
                                 },
                                 {
                                         "type": "Any*",
@@ -97396,7 +97461,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -99746,7 +99812,8 @@
                         "params": [
                                 {
                                         "type": "Any*",
-                                        "name": "any0"
+                                        "name": "any0",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "Entity"
@@ -103576,16 +103643,19 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "Any*",
-                                        "name": "any0"
-                                },
-                                {
-                                        "type": "Any",
-                                        "name": "any1"
-                                },
-                                {
                                         "type": "int",
-                                        "name": "i2"
+                                        "name": "i0"
+                                },
+                                {
+                                        "type": "u64",
+                                        "name": "u1"
+                                },
+                                {
+                                        "type": "Any*",
+                                        "name": "ref2",
+                                        "bytes": 8,
+                                        "direction": "out",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "void"
@@ -104223,7 +104293,8 @@
                                 },
                                 {
                                         "type": "Any*",
-                                        "name": "ref2"
+                                        "name": "ref2",
+                                        "objects": true
                                 }
                         ],
                         "return_type": "BOOL"
