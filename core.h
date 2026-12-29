@@ -87,6 +87,7 @@ Resource *client_resource(const char *name, size_t size);
 bool client_read_file(const wchar_t *path, size_t most, char **data, size_t *size);
 bool client_ini_find(const char *text, const char *section, const char *key, char *out, size_t cap);
 bool client_ini_next(const char **list, char *name, size_t cap);
+void compiler_start(const char *sdk);
 u8 *client_page_near(const u8 *code);
 uintptr_t client_find_game(void);
 void mods_begin(void);

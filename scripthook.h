@@ -1393,8 +1393,10 @@ namespace engine {
                                 outTo[outCount] = to;
                                 outKind[outCount++] = std::is_same_v<T, int> ? 0 : std::is_same_v<T, float> ? 1 : std::is_same_v<T, bool> ? 2 : std::is_same_v<T, Vector3> ? 3 : std::is_same_v<T, Entity> ? 4 : 5;
                                 uint64_t initial = 0;
-                                if (to && (std::is_same_v<T, int> || std::is_same_v<T, float> || std::is_same_v<T, Any>)) {
-                                        memcpy(&initial, to, sizeof(T));
+                                if constexpr (std::is_same_v<T, int> || std::is_same_v<T, float> || std::is_same_v<T, Any>) {
+                                        if (to) {
+                                                memcpy(&initial, to, sizeof(T));
+                                        }
                                 }
                                 args[count++] = initial;
                         }

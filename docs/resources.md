@@ -465,6 +465,27 @@ The scripthook checks resources once a second:
 
 `restart <folder>` in the in-game console does the same by hand.
 
+### Compile on change
+
+In `resources/resources.ini`, you may set:
+
+```ini
+[developer]
+sdk = C:/path/to/gtaviscripthook
+```
+
+The scripthook then compiles a resource when its source is newer than its `.wasm`:
+
+- At game start and while the game runs, checked once a second.
+- The source is the entry name with `.c`, `.cpp`, `.cs` or `.blood`.
+- Any `.c`, `.cpp`, `.h`, `.hpp`, `.cs` or `.blood` file in the folder counts as a change.
+- It runs `tools/build.ps1` of that SDK checkout, in the background, at low priority.
+- Hot reload then restarts the resource.
+- Compiler errors go to `scripthook.log` and the console.
+- A failed build keeps the old `.wasm`, and the next save tries again.
+
+The toolchains are the ones `tools/build.ps1` downloads into the SDK checkout.
+
 ### Costs
 
 `cost` in the in-game console measures what each resource takes, for 5 s or the seconds given, up to 60.

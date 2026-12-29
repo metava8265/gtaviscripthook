@@ -658,6 +658,10 @@ void client_tick(void *context)
                         if (client_read_file(path, 1u << 20, &text, &size)) {
                                 client_ini_find(text, "resources", "order", client_order, sizeof client_order);
                                 client_ini_find(text, "resources", "disable", client_disable, sizeof client_disable);
+                                char sdk[520] = "";
+                                if (client_ini_find(text, "developer", "sdk", sdk, sizeof sdk) && sdk[0]) {
+                                        compiler_start(sdk);
+                                }
                                 free(text);
                         }
                         _snwprintf(path, sizeof path / sizeof *path, L"%ls\\*", resources);

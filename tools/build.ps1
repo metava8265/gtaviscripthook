@@ -85,11 +85,23 @@ function Blood() {
         return $exe
 }
 
+function Place($built) {
+        if ($built -ne $part) {
+                Copy-Item -LiteralPath $built -Destination $part -Force
+        }
+        if (Test-Path -LiteralPath $output) {
+                [System.IO.File]::Replace($part, $output, [NullString]::Value)
+        } else {
+                Move-Item -LiteralPath $part -Destination $output
+        }
+}
+
 if ($args.Count -ne 1 -or -not (Test-Path -LiteralPath $args[0] -PathType Leaf) -or @(".c", ".cpp", ".blood", ".cs") -notcontains [System.IO.Path]::GetExtension($args[0])) {
         Fail "usage: build.ps1 <file>.c|.cpp|.blood|.cs"
 }
 $source = (Resolve-Path -LiteralPath $args[0]).Path
 $output = [System.IO.Path]::ChangeExtension($source, ".wasm")
+$part = "$output.part"
 
 $natives = Join-Path $root "ext\natives"
 $newest = @(@("natives.json", "..\..\tools\natives.ps1") | ForEach-Object { (Get-Item -LiteralPath (Join-Path $natives $_)).LastWriteTimeUtc } | Sort-Object)[-1]
@@ -121,7 +133,7 @@ if ($source.EndsWith(".cs")) {
                 if ($LASTEXITCODE -ne 0) {
                         Fail "$source didn't compile"
                 }
-                Copy-Item -LiteralPath (Join-Path $work "out\resource.wasm") -Destination $output -Force
+                Place (Join-Path $work "out\resource.wasm")
         } finally {
                 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
                 foreach ($name in @("DOTNET_CLI_TELEMETRY_OPTOUT", "DOTNET_NOLOGO", "NUGET_PACKAGES")) {
@@ -163,7 +175,7 @@ if ($source.EndsWith(".cs")) {
                 if ($status -ne 0) {
                         Fail "$source didn't compile"
                 }
-                Copy-Item -LiteralPath $built -Destination $output -Force
+                Place $built
         } finally {
                 Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
                 foreach ($name in @("BLOOD_WASM_LD", "BLOOD_CC", "BLOOD_OFFLINE", "BLOOD_TOOLCHAIN_AUTO", "NO_COLOR")) {
@@ -173,10 +185,12 @@ if ($source.EndsWith(".cs")) {
 } else {
         $sdk = WasiSdk
         $language = @(if ($source.EndsWith(".c")) { "-x", "c", "-std=c17" } else { "-std=c++23" })
-        & (Tool (Join-Path $sdk "bin") "clang++") --target=wasm32-wasip1 "--sysroot=$(Join-Path $sdk 'share\wasi-sysroot')" -O2 -Wall -I $root @language $source -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false -mexec-model=reactor "-Wl,--export-memory" -o $output -lunwind
+        & (Tool (Join-Path $sdk "bin") "clang++") --target=wasm32-wasip1 "--sysroot=$(Join-Path $sdk 'share\wasi-sysroot')" -O2 -Wall -I $root @language $source -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false -mexec-model=reactor "-Wl,--export-memory" -o $part -lunwind
         if ($LASTEXITCODE -ne 0) {
+                Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
                 Fail "$source didn't compile"
         }
+        Place $part
 }
 Write-Host ("built {0} ({1} KB)" -f $output, [int]((Get-Item -LiteralPath $output).Length / 1024))
 exit 0
