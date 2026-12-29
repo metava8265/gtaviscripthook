@@ -654,6 +654,12 @@ static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime
         if (!resource->trusted && !known) {
                 return module_trap("a native call named a native with no known argument types, which resources can't call");
         }
+        if (hash == 0x86791FDDB8F1D6FAull) {
+                return module_trap("a native call named PED::_CHANGE_PED_DEFERRED_VALUE, which keeps its buffer pointer and writes through it after the call, so no resource may call it");
+        }
+        if (!resource->trusted && hash == 0x57CD9BE02CC675FCull) {
+                return module_trap("a native call named _INVOKE_SCRIPT_THREAD_METHOD, which runs a game script function, which only resources with trusted = true in resource.ini may do");
+        }
         if (!resource->trusted && given != module_layouts[low].cells) {
                 return module_trap("a native call was given another number of argument cells than the native takes");
         }

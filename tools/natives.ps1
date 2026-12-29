@@ -2,14 +2,14 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $natives = Join-Path $root "ext\natives"
 
-$cppTypes = @{ "Any" = "Any"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3"; "const char*" = "const char *"; "Any*" = "Any *"; "Any&" = "Any *"; "int*" = "int *"; "float*" = "float *"; "BOOL*" = "bool *"; "Vector3*" = "Vector3 *"; "Entity*" = "Entity *" }
+$cppTypes = @{ "Any" = "Any"; "u64" = "uint64_t"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3"; "const char*" = "const char *"; "Any*" = "Any *"; "Any&" = "Any *"; "int*" = "int *"; "float*" = "float *"; "BOOL*" = "bool *"; "Vector3*" = "Vector3 *"; "Entity*" = "Entity *" }
 $cppResults = @{ "void" = "void"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3" }
 $cppTakes = @{ "void" = "none"; "int" = "integer"; "BOOL" = "boolean"; "float" = "number"; "Entity" = "entity"; "Vector3" = "vector" }
-$bloodTypes = @{ "Any" = "u64"; "int" = "i32"; "BOOL" = "bool"; "float" = "f32"; "Entity" = "engine.Entity"; "Vector3" = "engine.Vector3"; "const char*" = "str"; "Any*" = "u64"; "Any&" = "u64"; "int*" = "i32"; "float*" = "f32"; "BOOL*" = "bool"; "Vector3*" = "engine.Vector3"; "Entity*" = "engine.Entity" }
+$bloodTypes = @{ "Any" = "u64"; "u64" = "u64"; "int" = "i32"; "BOOL" = "bool"; "float" = "f32"; "Entity" = "engine.Entity"; "Vector3" = "engine.Vector3"; "const char*" = "str"; "Any*" = "u64"; "Any&" = "u64"; "int*" = "i32"; "float*" = "f32"; "BOOL*" = "bool"; "Vector3*" = "engine.Vector3"; "Entity*" = "engine.Entity" }
 $bloodResults = @{ "void" = $null; "int" = "i32"; "BOOL" = "bool"; "float" = "f32"; "Entity" = "engine.Entity"; "Vector3" = "engine.Vector3" }
-$bloodPuts = @{ "Any" = "any"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "entity"; "Vector3" = "vector" }
+$bloodPuts = @{ "Any" = "any"; "u64" = "any"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "entity"; "Vector3" = "vector" }
 $bloodTakes = @{ "int" = "integer"; "BOOL" = "boolean"; "float" = "number"; "Entity" = "entity"; "Vector3" = "vector" }
-$csTypes = @{ "Any" = "Any"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3"; "const char*" = "string"; "Any*" = "ref Any"; "Any&" = "ref Any"; "int*" = "ref int"; "float*" = "ref float"; "BOOL*" = "ref bool"; "Vector3*" = "ref Vector3"; "Entity*" = "ref Entity" }
+$csTypes = @{ "Any" = "Any"; "u64" = "ulong"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3"; "const char*" = "string"; "Any*" = "ref Any"; "Any&" = "ref Any"; "int*" = "ref int"; "float*" = "ref float"; "BOOL*" = "ref bool"; "Vector3*" = "ref Vector3"; "Entity*" = "ref Entity" }
 $csResults = @{ "void" = "void"; "int" = "int"; "BOOL" = "bool"; "float" = "float"; "Entity" = "Entity"; "Vector3" = "Vector3" }
 $csRuns = @{ "void" = "Run"; "int" = "RunInt"; "BOOL" = "RunBool"; "float" = "RunFloat"; "Entity" = "RunEntity"; "Vector3" = "RunVector" }
 $csTakes = @{ "any" = "TookAny"; "int" = "TookInt"; "float" = "TookFloat"; "bool" = "TookBool"; "vector" = "TookVector"; "entity" = "TookEntity" }

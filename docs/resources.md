@@ -45,6 +45,11 @@ A resource that runs out of fuel, or runs for more than 0.5 s, stops until it is
 
 `trusted = true` lets a resource call any native with any arguments, unchecked.
 
+Two natives are held back:
+
+- `PED::_CHANGE_PED_DEFERRED_VALUE` is refused for every resource, since the game writes through its buffer after the call.
+- `_INVOKE_SCRIPT_THREAD_METHOD` runs a game script function, so it takes `trusted = true`.
+
 Only trust a resource you wrote or read.
 
 Other keys are metadata, such as `version` or `author`.
@@ -396,6 +401,7 @@ A resource that is not trusted is held to what the game code shows:
 - It can only give buffers to pointers whose size is known from the game code.
 - It can not give buffers the game reads game object addresses from.
 - It can only pass `0` where a native takes a game object (`Any`).
+- A `u64` argument is a plain 64-bit value, such as a 64-bit hash, and takes any value.
 
 ### Vectors and rotations
 
