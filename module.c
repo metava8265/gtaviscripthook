@@ -631,12 +631,16 @@ typedef struct ModuleHookCall {
 static ModuleHookCall module_hook_calls[8];
 static u32 module_hook_depth;
 
-bool module_hook(Resource *resource, u32 id, const u64 *args, u32 argc, u64 *results, u32 gives)
+bool module_hook(Resource *resource, u32 id, const u64 *args, u32 argc, u64 *results, u32 gives, const u64 *initial)
 {
         if (!resource->loaded || resource->faulted || !resource->hooks || module_hook_depth == sizeof module_hook_calls / sizeof *module_hook_calls) {
                 return false;
         }
-        memset(results, 0, (size_t)gives * 8);
+        if (initial) {
+                memcpy(results, initial, (size_t)gives * 8);
+        } else {
+                memset(results, 0, (size_t)gives * 8);
+        }
         module_hook_calls[module_hook_depth++] = (ModuleHookCall){ resource, args, argc, results, gives };
         u32 texts = module_text_count;
         u32 refs = module_ref_count;
@@ -669,6 +673,26 @@ static wasm_trap_t *module_script_hook(void *env, wasmtime_caller_t *caller, was
         }
         const char *why = NULL;
         s32 id = natives_script_hook_add(resource, (u32)args[0].i32, (u32)args[1].i32, (u32)args[2].i32, &why);
+        if (id < 0) {
+                client_log(LOG_WARN, "%s couldn't hook program 0x%08X function 0x%X: %s", resource->folder, (u32)args[0].i32, (u32)args[1].i32, why);
+        }
+        args[0].i32 = id;
+        return NULL;
+}
+
+static wasm_trap_t *module_script_hook_before(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)caller;
+        (void)count;
+        Resource *resource = env;
+        if (!resource->trusted) {
+                return module_trap("a game script function was hooked, which only resources with trusted = true in resource.ini may do");
+        }
+        if (!resource->hooks) {
+                return module_trap("a game script function was hooked by a resource that has no __engine_hook export");
+        }
+        const char *why = NULL;
+        s32 id = natives_script_hook_before(resource, (u32)args[0].i32, (u32)args[1].i32, &why);
         if (id < 0) {
                 client_log(LOG_WARN, "%s couldn't hook program 0x%08X function 0x%X: %s", resource->folder, (u32)args[0].i32, (u32)args[1].i32, why);
         }
@@ -1066,6 +1090,7 @@ bool module_load(Resource *resource)
                 { "global", module_global, 5, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "script_call", module_script_call, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "script_hook", module_script_hook, 3, { WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "script_hook_before", module_script_hook_before, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "script_unhook", module_script_unhook, 1, { WASM_I32 }, 1, WASM_I32 },
                 { "hook_args", module_hook_args, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "hook_return", module_hook_return, 2, { WASM_I32, WASM_I32 }, 0, WASM_I32 },

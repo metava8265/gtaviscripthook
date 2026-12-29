@@ -41,6 +41,7 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("global"))) int32_t __engine_global(uint32_t hash, uint32_t offset, void *data, uint32_t width, int32_t write);
         __attribute__((import_module("engine"), import_name("script_call"))) int32_t __engine_script_call(uint32_t hash, uint32_t offset, const void *args, uint32_t argsSize, void *results, uint32_t resultsSize);
         __attribute__((import_module("engine"), import_name("script_hook"))) int32_t __engine_script_hook(uint32_t hash, uint32_t offset, uint32_t results);
+        __attribute__((import_module("engine"), import_name("script_hook_before"))) int32_t __engine_script_hook_before(uint32_t hash, uint32_t offset);
         __attribute__((import_module("engine"), import_name("script_unhook"))) int32_t __engine_script_unhook(int32_t hook);
         __attribute__((import_module("engine"), import_name("hook_args"))) int32_t __engine_hook_args(void *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("hook_return"))) void __engine_hook_return(const void *results, uint32_t size);
@@ -1724,6 +1725,15 @@ namespace engine {
                 return hook;
         }
 
+        inline int32_t hookScriptFunctionBefore(std::string_view script, uint32_t offset, std::function<void(ScriptHookCall &)> run)
+        {
+                int32_t hook = __engine_script_hook_before(joaat(script), offset);
+                if (hook >= 0) {
+                        detail::state().hooks[hook] = { UINT32_MAX, std::move(run) };
+                }
+                return hook;
+        }
+
         inline bool unhookScriptFunction(int32_t hook)
         {
                 detail::state().hooks.erase(hook);
@@ -1742,10 +1752,12 @@ namespace engine {
                         call.args.resize(256);
                         int32_t bytes = __engine_hook_args(call.args.data(), (uint32_t)(call.args.size() * 8));
                         call.args.resize(bytes > 0 ? (size_t)bytes / 8 : 0);
-                        call.results.resize(found->second.first);
+                        bool before = found->second.first == UINT32_MAX;
+                        call.results.resize(before ? 0 : found->second.first);
                         std::function<void(ScriptHookCall &)> run = found->second.second;
                         guarded("A script hook", [&] { run(call); });
-                        __engine_hook_return(call.results.data(), (uint32_t)(call.results.size() * 8));
+                        const std::vector<uint64_t> &answer = before ? call.args : call.results;
+                        __engine_hook_return(answer.data(), (uint32_t)(answer.size() * 8));
                 }
         }
 

@@ -27,6 +27,7 @@ pub extern service Host {
         fn global(hash: u32, offset: u32, mut data: [u8], write: i32) -> i32 = "global";
         fn script_call(hash: u32, offset: u32, args: [u8], mut results: [u8]) -> i32 = "script_call";
         fn script_hook(hash: u32, offset: u32, results: u32) -> i32 = "script_hook";
+        fn script_hook_before(hash: u32, offset: u32) -> i32 = "script_hook_before";
         fn script_unhook(hook: i32) -> i32 = "script_unhook";
         fn hook_args(mut out: [u8]) -> i32 = "hook_args";
         fn hook_return(results: [u8]) -> () = "hook_return";
@@ -806,6 +807,10 @@ pub fn call_function(address: u64, args: [u64], xmm_mask: u32) -> FunctionResult
 
 pub fn hook_script_function(script: str, offset: u32, result_count: u32) -> i32 needs { Host } {
         Host.script_hook(joaat(script), offset, result_count)
+}
+
+pub fn hook_script_function_before(script: str, offset: u32) -> i32 needs { Host } {
+        Host.script_hook_before(joaat(script), offset)
 }
 
 pub fn unhook_script_function(hook: i32) -> bool needs { Host } {

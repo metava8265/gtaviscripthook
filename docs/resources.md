@@ -650,7 +650,22 @@ Hooks run one at a time.
 
 A hook that can not run in 5 ms gives the last answer it gave.
 
-The example in `ext/examples/resources/hookstest` hooks `shared` `0x4620C1`.
+A hook can also run before the function, which then runs as usual:
+
+```cpp
+engine::hookScriptFunctionBefore("shared", 0x4620B6, [](engine::ScriptHookCall &call) {
+        call.args[1] = call.args[0];
+});
+```
+
+- The hook can change `call.args`, and the function gets the changed arguments.
+- It changes no game code, so any function can have one, short ones too.
+- The game checks for these hooks at every function start while one is set.
+- C#: `Engine.HookScriptFunctionBefore(script, offset, call => ...)`.
+- Blood: `hook_script_function_before(script, offset)`, and `hook_answer(args)` changes the arguments.
+- A before hook that can not run lets the function run with its own arguments.
+
+The example in `ext/examples/resources/hookstest` hooks `shared` `0x4620C1` and `0x4620B6`.
 
 ### Game memory
 

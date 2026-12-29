@@ -103,7 +103,9 @@ typedef struct NativeScriptHook {
         u32 gives;
         u8 record[0x28];
         u64 last[32];
+        const u8 *entry;
         bool on;
+        bool before;
         bool warned;
 } NativeScriptHook;
 static NativeScriptHook natives_script_hooks[128];
@@ -2431,10 +2433,8 @@ static const char *natives_script_hook_check(const u8 *program, u32 offset, u32 
         return NULL;
 }
 
-static void natives_script_hook_run(NativeContext *context, u64 id)
+static bool natives_script_hook_call(NativeScriptHook *hook, u32 id, const u64 *args, u64 *results)
 {
-        NativeScriptHook *hook = &natives_script_hooks[id];
-        u32 gives = hook->gives;
         DWORD thread = GetCurrentThreadId();
         bool held = natives_script_hook_holder == thread;
         bool locked = !held && TryAcquireSRWLockExclusive(&natives_script_hook_lock);
@@ -2450,24 +2450,108 @@ static void natives_script_hook_run(NativeContext *context, u64 id)
                         QueryPerformanceCounter(&now);
                 }
         }
-        u64 results[32];
         bool answered = false;
         if (held || locked) {
                 DWORD outer = natives_script_hook_holder;
                 natives_script_hook_holder = thread;
-                answered = hook->on && hook->owner && module_hook(hook->owner, (u32)id, context->args, hook->argc, results, gives);
+                answered = hook->on && hook->owner && module_hook(hook->owner, id, args, hook->argc, results, hook->gives, hook->before ? args : NULL);
                 natives_script_hook_holder = outer;
                 if (locked) {
                         ReleaseSRWLockExclusive(&natives_script_hook_lock);
                 }
         }
-        if (answered) {
-                memcpy(hook->last, results, (size_t)gives * 8);
-        } else if (!hook->warned) {
+        if (!answered && !hook->warned) {
                 hook->warned = true;
-                client_log(LOG_WARN, "Script hook %u (program 0x%08X function 0x%X) couldn't run its resource, so it gave the last answer its resource gave", (u32)id, hook->hash, hook->offset);
+                client_log(LOG_WARN, "Script hook %u (program 0x%08X function 0x%X) couldn't run its resource, so %s", id, hook->hash, hook->offset, hook->before ? "the function ran with its own arguments" : "it gave the last answer its resource gave");
         }
-        memcpy(context->results, hook->last, (size_t)gives * 8);
+        return answered;
+}
+
+static void natives_script_hook_run(NativeContext *context, u64 id)
+{
+        NativeScriptHook *hook = &natives_script_hooks[id];
+        u64 results[32];
+        if (natives_script_hook_call(hook, (u32)id, context->args, results)) {
+                memcpy(hook->last, results, (size_t)hook->gives * 8);
+        }
+        memcpy(context->results, hook->last, (size_t)hook->gives * 8);
+}
+
+u64 natives_entry_bits[1024];
+void *natives_entry_handlers[3];
+void natives_entry_filter_83(void);
+void natives_entry_filter_84(void);
+void natives_entry_filter_18e(void);
+static bool natives_entry_installed;
+
+static u32 natives_entry_hash(uintptr_t pc)
+{
+        return (u32)((pc ^ (pc >> 12)) & 0xFFFF);
+}
+
+void *natives_entry_hook(const u8 *pc, u8 *vm, const u8 *operands, u32 kind)
+{
+        void *original = natives_entry_handlers[kind == 0x83 ? 0 : kind == 0x84 ? 1 : 2];
+        __try {
+                for (u32 id = 0; id < sizeof natives_script_hooks / sizeof *natives_script_hooks; id++) {
+                        NativeScriptHook *hook = &natives_script_hooks[id];
+                        if (!hook->on || !hook->before || hook->entry != pc) {
+                                continue;
+                        }
+                        u32 argc = kind == 0x18E ? operands[0] : operands[0] >> 4u;
+                        u64 *args = *(u64 **)(vm + 0x90) - argc;
+                        u64 results[256];
+                        if (argc == hook->argc && natives_script_hook_call(hook, id, args, results)) {
+                                memcpy(args, results, (size_t)argc * 8);
+                        }
+                        break;
+                }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        return original;
+}
+
+static bool natives_entry_bits_make(void)
+{
+        u64 bits[1024] = { 0 };
+        bool any = false;
+        for (u32 id = 0; id < sizeof natives_script_hooks / sizeof *natives_script_hooks; id++) {
+                NativeScriptHook *hook = &natives_script_hooks[id];
+                if (hook->on && hook->before) {
+                        u32 bit = natives_entry_hash((uintptr_t)hook->entry);
+                        bits[bit / 64] |= 1ull << (bit % 64);
+                        any = true;
+                }
+        }
+        for (u32 i = 0; i < 1024; i++) {
+                natives_entry_bits[i] = bits[i];
+        }
+        static const u32 cases[3] = { 0x83, 0x84, 0x18E };
+        static const u32 handlers[3] = { 0x3DE5929, 0x3DE577A, 0x3DE3099 };
+        void (*const filters[3])(void) = { natives_entry_filter_83, natives_entry_filter_84, natives_entry_filter_18e };
+        uintptr_t table = natives_base + 0x6553900;
+        if (any && !natives_entry_installed) {
+                for (u32 i = 0; i < 3; i++) {
+                        natives_entry_handlers[i] = *(void *const *)(table + (size_t)cases[i] * 8);
+                        if ((uintptr_t)natives_entry_handlers[i] != natives_base + handlers[i]) {
+                                client_log(LOG_WARN, "The game's function entry handler for case 0x%X isn't where build 930.048.020 has it, so no script hook can run before a function", cases[i]);
+                                return false;
+                        }
+                }
+                for (u32 i = 0; i < 3; i++) {
+                        uintptr_t filter = (uintptr_t)filters[i];
+                        memory_write(table + (size_t)cases[i] * 8, &filter, 8);
+                }
+                natives_entry_installed = true;
+                client_log(LOG_INFO, "Script hooks that run before a function are on: the 3 function entry handlers check for them");
+        } else if (!any && natives_entry_installed) {
+                for (u32 i = 0; i < 3; i++) {
+                        memory_write(table + (size_t)cases[i] * 8, &natives_entry_handlers[i], 8);
+                }
+                natives_entry_installed = false;
+                client_log(LOG_INFO, "No script hook runs before a function any more, so the 3 function entry handlers are the game's again");
+        }
+        return true;
 }
 
 static bool natives_script_hook_page_make(void)
@@ -2577,6 +2661,53 @@ s32 natives_script_hook_add(Resource *owner, u32 hash, u32 offset, u32 gives, co
         return id;
 }
 
+s32 natives_script_hook_before(Resource *owner, u32 hash, u32 offset, const char **why)
+{
+        s32 id = -1;
+        for (s32 i = 0; i < (s32)(sizeof natives_script_hooks / sizeof *natives_script_hooks); i++) {
+                NativeScriptHook *other = &natives_script_hooks[i];
+                if (other->on && other->hash == hash && other->offset == offset) {
+                        *why = "that function is already hooked";
+                        return -1;
+                }
+                if (id < 0 && !other->on) {
+                        id = i;
+                }
+        }
+        u8 *program = natives_program_find(hash);
+        if (id < 0 || !program) {
+                *why = id < 0 ? "all 128 hooks are in use" : "that program isn't loaded";
+                return -1;
+        }
+        const u8 *code = *(const u8 *const *)(program + 0xE8);
+        u32 size = *(const u32 *)(program + 0xF8);
+        u32 kind = code && offset < size && size - offset >= 3 ? natives_vm_case(code, offset) : 0;
+        if (!natives_vm_entry(kind) || !(program[0x111] & 1)) {
+                *why = "that offset isn't the start of a function";
+                return -1;
+        }
+        u8 first = natives_vm_operand(code, offset, 0);
+        NativeScriptHook *hook = &natives_script_hooks[id];
+        memset(hook, 0, sizeof *hook);
+        hook->owner = owner;
+        hook->program = program;
+        hook->hash = hash;
+        hook->offset = offset;
+        hook->argc = kind == 0x18E ? first : first >> 4u;
+        hook->gives = hook->argc;
+        hook->entry = code + offset;
+        hook->before = true;
+        hook->on = true;
+        if (!natives_entry_bits_make()) {
+                hook->on = false;
+                natives_entry_bits_make();
+                *why = "the game's function entry handlers aren't the ones the scripthook knows";
+                return -1;
+        }
+        client_log(LOG_INFO, "%s hooked program 0x%08X function 0x%X to run before it (%u arguments) as hook %d", owner->folder, hash, offset, hook->argc, id);
+        return id;
+}
+
 bool natives_script_hook_remove(Resource *owner, s32 id)
 {
         if (id < 0 || id >= (s32)(sizeof natives_script_hooks / sizeof *natives_script_hooks)) {
@@ -2586,12 +2717,15 @@ bool natives_script_hook_remove(Resource *owner, s32 id)
         if (!hook->on || hook->owner != owner) {
                 return false;
         }
-        if (natives_program_find(hook->hash) == hook->program) {
+        if (!hook->before && natives_program_find(hook->hash) == hook->program) {
                 u8 *code = *(u8 *const *)(hook->program + 0xE8);
                 memcpy(code + hook->offset, hook->record + 0x10, 18);
         }
         hook->on = false;
         hook->owner = NULL;
+        if (hook->before) {
+                natives_entry_bits_make();
+        }
         return true;
 }
 

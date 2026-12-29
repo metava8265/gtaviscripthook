@@ -1,6 +1,7 @@
 #include <scripthook.h>
 
 static uint64_t calls = 0;
+static uint64_t befores = 0;
 
 Resource
 {
@@ -19,8 +20,22 @@ Resource
         }
         engine::ScriptCall tooShort = engine::callScriptFunction("shared", 0x4620B6, { 1, 1 }, 1);
         engine::log("shared 0x4620B6 still answers", tooShort.results[0], "and hooking it gives", engine::hookScriptFunction("shared", 0x4620B6, 1, [](engine::ScriptHookCall &) {}));
-        engine::setTimeout(30000, [hook] {
+        int32_t ahead = engine::hookScriptFunctionBefore("shared", 0x4620B6, [](engine::ScriptHookCall &call) {
+                befores++;
+                if ((uint32_t)call.args[0] == 12345 && (uint32_t)call.args[1] == 777) {
+                        call.args[1] = 12345;
+                }
+        });
+        engine::log("before hook", ahead);
+        for (auto [a, b] : { std::pair<uint64_t, uint64_t>{ 12345, 777 }, { 5, 5 }, { 5, 6 } }) {
+                engine::ScriptCall equal = engine::callScriptFunction("shared", 0x4620B6, { a, b }, 1);
+                engine::log("shared 0x4620B6(", a, b, ") with the before hook gave", equal.results[0]);
+        }
+        engine::setTimeout(30000, [hook, ahead] {
                 engine::log("in 30 s the hook ran", calls, "times, unhooked", engine::unhookScriptFunction(hook));
+                engine::log("in 30 s the before hook ran", befores, "times, unhooked", engine::unhookScriptFunction(ahead));
+                engine::ScriptCall plain = engine::callScriptFunction("shared", 0x4620B6, { 12345, 777 }, 1);
+                engine::log("after the before hook shared 0x4620B6(12345, 777) gave", plain.results[0]);
                 engine::ScriptCall after = engine::callScriptFunction("shared", 0x4620C1, { 12345, 777 }, 1);
                 engine::log("after the hook shared 0x4620C1(12345, 777) gave", after.results[0]);
         });

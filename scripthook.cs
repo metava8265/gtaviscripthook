@@ -485,6 +485,10 @@ internal static unsafe class EngineHost {
         [WasmImportLinkage]
         public static extern int ScriptHook(uint hash, uint offset, uint results);
 
+        [DllImport("engine", EntryPoint = "script_hook_before")]
+        [WasmImportLinkage]
+        public static extern int ScriptHookBefore(uint hash, uint offset);
+
         [DllImport("engine", EntryPoint = "script_unhook")]
         [WasmImportLinkage]
         public static extern int ScriptUnhook(int hook);
@@ -1578,6 +1582,15 @@ public static unsafe class Engine {
                 return hook;
         }
 
+        public static int HookScriptFunctionBefore(string script, uint offset, Action<ScriptHookCall> handler)
+        {
+                int hook = EngineHost.ScriptHookBefore(Joaat(script), offset);
+                if (hook >= 0) {
+                        hooks[hook] = (-1, handler);
+                }
+                return hook;
+        }
+
         public static bool UnhookScriptFunction(int hook)
         {
                 hooks.Remove(hook);
@@ -1590,7 +1603,8 @@ public static unsafe class Engine {
                 if (!hooks.TryGetValue(hook, out (int Results, Action<ScriptHookCall> Run) entry)) {
                         return;
                 }
-                ScriptHookCall call = new ScriptHookCall { Hook = hook, Args = new ulong[256], Results = new ulong[entry.Results] };
+                bool before = entry.Results < 0;
+                ScriptHookCall call = new ScriptHookCall { Hook = hook, Args = new ulong[256], Results = new ulong[before ? 0 : entry.Results] };
                 int bytes;
                 fixed (ulong* at = call.Args) {
                         bytes = EngineHost.HookArgs(at, (uint)(call.Args.Length * 8));
@@ -1599,7 +1613,7 @@ public static unsafe class Engine {
                 Array.Resize(ref args, bytes > 0 ? bytes / 8 : 0);
                 call.Args = args;
                 Guarded("A script hook", () => entry.Run(call));
-                ulong[] results = call.Results.Length == entry.Results ? call.Results : new ulong[entry.Results];
+                ulong[] results = before ? call.Args : call.Results.Length == entry.Results ? call.Results : new ulong[entry.Results];
                 fixed (ulong* given = results) {
                         EngineHost.HookReturn(given, (uint)(results.Length * 8));
                 }
