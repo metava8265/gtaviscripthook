@@ -54,7 +54,7 @@
                                         "name": "any0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -3003,7 +3003,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -8078,7 +8078,7 @@
                                         "name": "entity0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -8086,11 +8086,11 @@
                                         "name": "any2"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any3"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any4"
                                 },
                                 {
@@ -11216,7 +11216,7 @@
                                         "name": "entity0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -12555,7 +12555,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -12563,11 +12563,11 @@
                                         "name": "any2"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any3"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any4"
                                 },
                                 {
@@ -12628,12 +12628,8 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
                                 }
                         ],
                         "return_type": "void"
@@ -16278,7 +16274,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -16297,7 +16293,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -16824,7 +16820,7 @@
                                         "name": "p0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "p1"
                                 },
                                 {
@@ -17295,7 +17291,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "p0"
                                 }
                         ],
@@ -18190,7 +18186,7 @@
                                         "name": "ped0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -25419,7 +25415,7 @@
                                         "name": "b5"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any6"
                                 },
                                 {
@@ -29774,7 +29770,7 @@
                                         "name": "ped0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -31375,7 +31371,7 @@
                                         "name": "b5"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any6"
                                 },
                                 {
@@ -31444,7 +31440,7 @@
                                         "name": "b5"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any6"
                                 },
                                 {
@@ -36405,8 +36401,8 @@
                                         "name": "player"
                                 },
                                 {
-                                        "type": "BOOL",
-                                        "name": "toggle"
+                                        "type": "Any",
+                                        "name": "any1"
                                 }
                         ],
                         "return_type": "void"
@@ -51884,7 +51880,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p0"
                                 },
                                 {
@@ -51894,10 +51890,6 @@
                                 {
                                         "type": "int",
                                         "name": "p2"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p3"
                                 }
                         ],
                         "return_type": "int"
@@ -60210,7 +60202,7 @@
                                         "name": "ped0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -63297,7 +63289,7 @@
                                         "name": "any0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -65910,7 +65902,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -71964,12 +71956,8 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
                                 }
                         ],
                         "return_type": "BOOL"
@@ -74049,20 +74037,12 @@
                                         "name": "p4"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p5"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p6"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p7"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p8"
                                 }
                         ],
                         "return_type": "void"
@@ -74922,7 +74902,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any0"
                                 }
                         ],
@@ -74933,7 +74913,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any0"
                                 }
                         ],
@@ -75069,7 +75049,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any0"
                                 }
                         ],
@@ -81614,7 +81594,7 @@
                                         "name": "entity1"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any2"
                                 }
                         ],
@@ -81727,11 +81707,11 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -81945,7 +81925,7 @@
                                         "name": "i1"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any2"
                                 }
                         ],
@@ -82518,16 +82498,12 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p0"
                                 },
                                 {
-                                        "type": "int",
-                                        "name": "p1"
-                                },
-                                {
                                         "type": "Any*",
-                                        "name": "p2",
+                                        "name": "p1",
                                         "bytes": 8,
                                         "direction": "inout",
                                         "objects": true
@@ -83055,7 +83031,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "p0"
                                 },
                                 {
@@ -83075,7 +83051,7 @@
                                         "name": "p4"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "p5"
                                 },
                                 {
@@ -85502,7 +85478,7 @@
                                         "name": "ped0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -88033,7 +88009,7 @@
                                         "name": "any2"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any3"
                                 }
                         ],
@@ -88220,7 +88196,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any0"
                                 },
                                 {
@@ -88344,7 +88320,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any0"
                                 }
                         ],
@@ -89012,7 +88988,7 @@
                                         "name": "any0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -89027,7 +89003,7 @@
                                         "name": "any0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -90274,7 +90250,7 @@
                                         "name": "b6"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any7"
                                 }
                         ],
@@ -91246,12 +91222,8 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
                                 }
                         ],
                         "return_type": "int"
@@ -92442,7 +92414,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -94370,7 +94342,7 @@
                                         "name": "ped0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -94432,7 +94404,7 @@
                                         "name": "i1"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any2"
                                 }
                         ],
@@ -94706,7 +94678,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 },
                                 {
@@ -95308,12 +95280,8 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
                                 }
                         ],
                         "return_type": "int"
@@ -95915,7 +95883,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -95934,7 +95902,7 @@
                                         "name": "i1"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any2"
                                 }
                         ],
@@ -96044,12 +96012,8 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p0"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p1"
                                 }
                         ],
                         "return_type": "BOOL"
@@ -97285,7 +97249,7 @@
                                         "name": "ped0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "ref1"
                                 }
                         ],
@@ -99902,7 +99866,7 @@
                                         "name": "i15"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "ref16"
                                 },
                                 {
@@ -101687,7 +101651,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Entity",
                                         "name": "p0"
                                 },
                                 {
@@ -101697,10 +101661,6 @@
                                 {
                                         "type": "int",
                                         "name": "p2"
-                                },
-                                {
-                                        "type": "int",
-                                        "name": "p3"
                                 }
                         ],
                         "return_type": "void"
@@ -101766,7 +101726,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any1"
                                 }
                         ],
@@ -102628,7 +102588,7 @@
                                         "name": "i0"
                                 },
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "ref1"
                                 },
                                 {
@@ -106864,7 +106824,7 @@
                         "jhash": "",
                         "params": [
                                 {
-                                        "type": "int",
+                                        "type": "Any",
                                         "name": "any0"
                                 }
                         ],
