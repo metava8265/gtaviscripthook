@@ -324,6 +324,12 @@ public sealed class Result {
         public string Error;
 }
 
+public sealed class ScriptCall {
+        public int Status;
+        public ulong[] Results = Array.Empty<ulong>();
+        public bool Ok => Status == 1;
+}
+
 public sealed class TaskEnd {
         public int Status = -1;
         public byte[] Data = Array.Empty<byte>();
@@ -450,6 +456,10 @@ internal static unsafe class EngineHost {
         [DllImport("engine", EntryPoint = "global")]
         [WasmImportLinkage]
         public static extern int Global(uint hash, uint offset, void* data, uint width, int write);
+
+        [DllImport("engine", EntryPoint = "script_call")]
+        [WasmImportLinkage]
+        public static extern int ScriptCall(uint hash, uint offset, ulong* args, uint argsSize, ulong* results, uint resultsSize);
 
         [DllImport("engine", EntryPoint = "task_status")]
         [WasmImportLinkage]
@@ -1410,6 +1420,17 @@ public static unsafe class Engine {
         }
 
         public static bool SetGlobal<T>(string script, uint offset, T value) where T : unmanaged => sizeof(T) <= 16 && EngineHost.Global(Joaat(script), offset, &value, (uint)sizeof(T), 1) != 0;
+
+        public static ScriptCall CallScriptFunction(string script, uint offset, ulong[] args, int results)
+        {
+                ScriptCall call = new ScriptCall { Results = new ulong[results] };
+                fixed (ulong* given = args) {
+                        fixed (ulong* taken = call.Results) {
+                                call.Status = EngineHost.ScriptCall(Joaat(script), offset, given, (uint)(args.Length * 8), taken, (uint)(results * 8));
+                        }
+                }
+                return call;
+        }
 
         public static Func<bool> On(string name, Action handler) => Listen(name, false, args => handler());
 

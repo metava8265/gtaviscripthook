@@ -593,6 +593,33 @@ static wasm_trap_t *module_global(void *env, wasmtime_caller_t *caller, wasmtime
         return NULL;
 }
 
+static wasm_trap_t *module_script_call(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        Resource *resource = env;
+        if (!resource->trusted) {
+                return module_trap("a game script function was called, which only resources with trusted = true in resource.ini may do");
+        }
+        u32 at = (u32)args[2].i32;
+        u32 given = (u32)args[3].i32;
+        u32 out = (u32)args[4].i32;
+        u32 room = (u32)args[5].i32;
+        size_t size = 0;
+        u8 *memory = module_memory(resource, caller, &size);
+        if (!memory || given % 8 || room % 8 || given > 256 || room > 256 || (u64)at + given > size || (u64)out + room > size) {
+                return module_trap("a game script function call was given its arguments or results outside the module's memory, not in 8-byte cells, or more than 32 cells of either");
+        }
+        u64 cells[32];
+        u64 results[32];
+        memcpy(cells, memory + at, given);
+        s32 status = natives_script_call((u32)args[0].i32, (u32)args[1].i32, cells, given / 8, results, room / 8);
+        if (status == 1) {
+                memcpy(memory + out, results, room);
+        }
+        args[0].i32 = status;
+        return NULL;
+}
+
 static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
 {
         (void)count;
@@ -817,6 +844,7 @@ bool module_load(Resource *resource)
                 { "resource_name", module_resource_name, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "metadata", module_metadata, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "global", module_global, 5, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "script_call", module_script_call, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "emit", module_emit, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "next_event", module_next_event, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "export_call", module_export_call, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },

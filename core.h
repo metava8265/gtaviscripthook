@@ -103,6 +103,7 @@ void natives_tasks_drop(Resource *owner);
 void natives_trace_prepare(void);
 bool natives_console_request(const char *line);
 void natives_console_frame(void);
+s32 natives_script_call(u32 hash, u32 offset, const u64 *args, u32 argc, u64 *results, u32 retc);
 extern Resource *module_running;
 u8 *natives_global(u32 hash, u32 offset, u32 width);
 bool natives_frame(s64 *frame, s64 *thread);

@@ -36,12 +36,12 @@ entry = main.wasm
 memory = 256
 ```
 
-Each call into a resource may run a fixed amount of code, counted in fuel, about one per WebAssembly instruction:
+Each call into a resource has a fuel limit, about one fuel per WebAssembly instruction:
 
-- 1,000,000,000 while it loads and starts.
-- 100,000,000 for each tick, event, export and stop after that.
+- 1,000,000,000 to load and start.
+- 100,000,000 for each tick, event, export and stop.
 
-A call that runs out of fuel, or runs for more than half a second, stops the resource until it is restarted.
+A resource that runs out of fuel, or runs for more than 0.5 s, stops until it is restarted.
 
 `trusted = true` lets a resource call any native with any arguments, unchecked.
 
@@ -287,7 +287,10 @@ See [hooktest](../ext/examples/resources/hooktest/main.c) for natives from C.
 
 ### Standard output
 
-Text written to stdout goes to the log as info, and text written to stderr goes to the log as errors. The C++ SDK writes stdout out at the end of each line. A C resource without the SDK holds stdout back until `fflush(stdout)`, unless `__engine_start` first calls `setvbuf(stdout, NULL, _IOLBF, 0)`.
+- stdout goes to the log as info.
+- stderr goes to the log as errors.
+- The C++ SDK sends stdout at the end of each line.
+- C without the SDK holds stdout until `fflush(stdout)`, or call `setvbuf(stdout, NULL, _IOLBF, 0)` in `__engine_start`.
 
 ### Async natives
 
@@ -396,7 +399,7 @@ A resource that is not trusted is held to what the game code shows:
 
 ### Vectors and rotations
 
-Every SDK has `Vector2`, `Vector3` and `Quaternion`, with the game's own directions.
+Every SDK has `Vector2`, `Vector3` and `Quaternion`, with the directions of the game.
 
 - x is right, y is forward, z is up, and angles are radians.
 - A heading turns from y towards -x.
@@ -462,29 +465,32 @@ The results are written to the console and `scripthook.log`.
 
 ### Natives in the console
 
-The in-game console can look up, call and watch natives without a resource.
-
-`natives <filter>` lists the natives whose name holds the filter, with what they take and give:
+`natives <filter>` lists the natives with the filter in their name:
 
 ```
 natives GET_ENTITY_COORDS
 Natives: ENTITY::GET_ENTITY_COORDS(Entity p0, int p1) -> Vector3
 ```
 
-`native <name> [arguments]` calls a native on the next game frame:
+`native <name> [arguments]` calls a native on the next frame:
 
 ```
 native GET_ENTITY_COORDS me true
 Native: GET_ENTITY_COORDS(000200516b33417f8362671e4f8507c5, 1) -> -1337.477 8542.720 2.499
 ```
 
-- `me` is the player ped, an entity is 32 hex digits, and a vector is three numbers.
-- `true` and `false` stand for 1 and 0, and `#name` for the joaat hash of the name.
+- `me` is the player ped.
+- An entity is 32 hex digits.
+- A vector is three numbers.
+- `true` is 1 and `false` is 0.
+- `#name` is the joaat hash of the name.
 - Text goes in quotes.
-- A pointer the game reads takes its start value, and every pointer is printed after the call.
-- A native with a pointer of a size not verified yet, or an async native, is not called.
+- Pointers take a start value and are printed after the call.
+- Async natives and natives with unverified pointer sizes are not called.
 
-`trace <name>` logs the different calls the game scripts make to one native, up to 200, and `trace stop` ends it with a count:
+`trace <name>` logs up to 200 different calls game scripts make to a native.
+
+`trace stop` ends it:
 
 ```
 trace GET_ENTITY_COORDS
@@ -493,7 +499,7 @@ trace stop
 Trace: GET_ENTITY_COORDS was called 286 times by game scripts, 2 different ways
 ```
 
-`trace count [seconds]` counts the natives the game scripts call, for 10 s or the seconds given up to 60, and lists the 40 called most:
+`trace count [seconds]` lists the 40 natives game scripts call most, for 10 s or up to 60:
 
 ```
 trace count 10
@@ -501,11 +507,44 @@ Trace: game scripts made 13244 native calls to 68 natives
 Trace: 3005 PLAYER::PLAYER_PED_ID
 ```
 
-- Calls made by resources are left out.
-- `trace count` sees the natives that take the game native lock; most do, some maths natives do not.
-- A few natives start in a way the hook can not move, and `trace` says so for those.
+- Calls from resources are not counted.
+- `trace count` only sees natives that take the game native lock. Most do.
+- `trace` says when a native can not be hooked.
 
-The results are written to the console and `scripthook.log`.
+`scripts [name or 0x hash]` lists the loaded game script programs:
+
+```
+scripts shared
+Scripts: 0x08D17348 at 0x1512000000, 29308 types, 4 imports, 151 bytes of globals
+Scripts: 1 of 10 loaded programs shown
+```
+
+Results go to the console and `scripthook.log`.
+
+### Game script functions
+
+Trusted resources can call functions of loaded game script programs.
+
+A function is its program name and its code offset, as script decompiles show it:
+
+```cpp
+engine::ScriptCall call = engine::callScriptFunction("shared", 0x4620B6, { 5, 5 }, 1);
+```
+
+`0x4620B6` in `shared` compares two values, so `call.results[0]` is 1.
+
+| Status | Meaning |
+|---|---|
+| `1` | It returned |
+| `0` | The program is not loaded |
+| `-1` | It did not return |
+| `-2` | It can not be called now |
+| `-3` | It faulted |
+
+- Up to 32 argument cells and 32 result cells, 8 bytes each.
+- C#: `Engine.CallScriptFunction(script, offset, args, results)`.
+- Blood: `call_script_function(script, offset, args, result_count)`.
+- An untrusted resource that calls one stops.
 
 ### Load order
 

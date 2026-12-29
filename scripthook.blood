@@ -25,6 +25,7 @@ pub extern service Host {
         fn resource_name(mut out: [u8]) -> i32 = "resource_name";
         fn metadata(resource: [u8], key: [u8], mut out: [u8]) -> i32 = "metadata";
         fn global(hash: u32, offset: u32, mut data: [u8], write: i32) -> i32 = "global";
+        fn script_call(hash: u32, offset: u32, args: [u8], mut results: [u8]) -> i32 = "script_call";
         fn task_status(task: i32) -> i32 = "task_status";
         fn task_result(task: i32, mut out: [u8]) -> i32 = "task_result";
         fn task_cancel(task: i32) -> i32 = "task_cancel";
@@ -448,6 +449,8 @@ pub enum Event {
 
 pub struct Answer { pub ok: bool, pub value: Value, pub code: str, pub message: str }
 
+pub struct ScriptCall { pub status: i32, pub results: Vec<u64> }
+
 pub struct Listener { id: u64, name: str, once: bool }
 
 pub struct Timer { id: u64, at: u64, every: u64 }
@@ -685,6 +688,18 @@ pub fn set_global_int(script: str, offset: u32, value: i32) -> bool needs { Host
 
 pub fn set_global_float(script: str, offset: u32, value: f32) -> bool needs { Host } {
         set_global_word(script, offset, value.to_bits())
+}
+
+pub fn call_script_function(script: str, offset: u32, args: [u64], result_count: u64) -> ScriptCall needs { Host } {
+        let given = cells_bytes(args, args.len())
+        let taken = cells_bytes(Vec.new<u64>(), result_count)
+        let status = Host.script_call(joaat(script), offset, given, mut taken)
+        let results = Vec.new<u64>()
+        for _ in 0..result_count {
+                results.push(0)
+        }
+        bytes_cells(taken, mut results)
+        ScriptCall { status, results }
 }
 
 pub fn is_key_down(key: u32) -> bool needs { Host } {

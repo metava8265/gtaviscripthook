@@ -62,6 +62,7 @@ const Command COMMANDS[] = {
         { "native", "native <name> [arguments] - call a native: me is your ped, an entity is 32 hex digits, a vector is x y z, #name is its joaat hash" },
         { "natives", "natives <filter> - list the natives whose name holds the filter, with what they take and give" },
         { "trace", "trace <native> | count [seconds] | stop - log the calls game scripts make to a native, or count them all" },
+        { "scripts", "scripts [name or 0x hash] - list the game script programs that are loaded" },
         { "help", "help - the commands this console takes" },
         { "history", "history - the last 10 lines typed" },
         { "clear", "clear - empty the console" },
@@ -575,7 +576,7 @@ extern "C" bool console_draw(ImFont *face, float pixels, bool released, bool let
                                                         }
                                                 } else if (name == "native" && rest.empty()) {
                                                         console_printed.push_back("native takes a native name and its arguments, e.g. native GET_ENTITY_COORDS me true");
-                                                } else if (name == "native" || name == "natives" || name == "trace") {
+                                                } else if (name == "native" || name == "natives" || name == "trace" || name == "scripts") {
                                                         if (!natives_console_request(line.c_str())) {
                                                                 console_printed.push_back(name + ": 8 commands are already waiting for the next game frame");
                                                         }

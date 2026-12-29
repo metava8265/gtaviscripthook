@@ -39,6 +39,7 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("resource_name"))) int32_t __engine_resource_name(char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("metadata"))) int32_t __engine_metadata(const char *resource, uint32_t resource_size, const char *key, uint32_t key_size, char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("global"))) int32_t __engine_global(uint32_t hash, uint32_t offset, void *data, uint32_t width, int32_t write);
+        __attribute__((import_module("engine"), import_name("script_call"))) int32_t __engine_script_call(uint32_t hash, uint32_t offset, const void *args, uint32_t argsSize, void *results, uint32_t resultsSize);
         __attribute__((import_module("engine"), import_name("task_status"))) int32_t __engine_task_status(int32_t task);
         __attribute__((import_module("engine"), import_name("task_result"))) int32_t __engine_task_result(int32_t task, uint8_t *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("task_cancel"))) int32_t __engine_task_cancel(int32_t task);
@@ -968,6 +969,16 @@ namespace engine {
                 int32_t y = 0;
         };
 
+        struct ScriptCall {
+                int32_t status = 0;
+                std::vector<uint64_t> results;
+
+                bool ok() const
+                {
+                        return status == 1;
+                }
+        };
+
         struct TaskEnd {
                 int32_t status = -1;
                 std::vector<uint8_t> data;
@@ -1645,6 +1656,15 @@ namespace engine {
         {
                 static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= 16, "a global is up to 16 bytes of plain data");
                 return __engine_global(joaat(script), offset, (void *)&value, sizeof(T), 1) != 0;
+        }
+
+        inline ScriptCall callScriptFunction(std::string_view script, uint32_t offset, std::initializer_list<uint64_t> args = {}, uint32_t results = 0)
+        {
+                ScriptCall call;
+                std::vector<uint64_t> cells(args);
+                call.results.resize(results);
+                call.status = __engine_script_call(joaat(script), offset, cells.data(), (uint32_t)(cells.size() * 8), call.results.data(), results * 8);
+                return call;
         }
 
         inline bool isKeyDown(int vk)

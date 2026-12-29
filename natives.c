@@ -84,6 +84,7 @@ static u32 natives_tls_index = UINT32_MAX;
 static bool natives_tasks_known;
 static _Thread_local u32 natives_inside;
 static bool natives_depth_known;
+static bool natives_scripts_known;
 static u32 natives_image_size;
 static NativeTask natives_tasks[1024];
 static bool natives_kinds_warned[15];
@@ -434,6 +435,15 @@ bool natives_install(uintptr_t base)
         if (!natives_depth_known) {
                 client_log(LOG_WARN, "The game code that marks a thread as using the script heap isn't what build 930.048.020 has, so natives run without that mark");
         }
+        static const u8 script_call[] = { 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x89, 0xCE, 0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0x00, 0x00, 0x00, 0x4C, 0x89, 0xCB, 0x44, 0x89, 0xC5, 0x49, 0x89, 0xD6, 0x44, 0x8B, 0xB8, 0x48, 0x03 };
+        static const u8 store_find[] = { 0x48, 0x83, 0xEC, 0x28, 0x85, 0xD2, 0x74, 0x71, 0x41, 0x89, 0xD0, 0x89, 0xD0, 0x31, 0xD2, 0x4C, 0x8B, 0x49, 0xE0, 0xF7, 0x71, 0xE8, 0x45, 0x8B, 0x14, 0x91, 0x31, 0xC0, 0x41, 0x83, 0xFA, 0xFF, 0x74, 0x52, 0x48, 0x8B, 0x51, 0xD0, 0x4C, 0x8D, 0x89, 0x50, 0xFF, 0xFF, 0xFF, 0x31, 0xC0, 0x45, 0x89, 0xD2, 0x4F, 0x8D, 0x14, 0x52, 0x4E, 0x8D, 0x14, 0x92, 0x45, 0x39, 0x02, 0x74, 0x0C, 0x45, 0x8B, 0x52, 0x08, 0x41, 0x83, 0xFA, 0xFF, 0x75, 0xE6, 0xEB, 0x29, 0x41, 0x8B, 0x42, 0x04, 0x25, 0xFF, 0xFF, 0x3F, 0x00, 0x3D, 0xFF, 0xFF, 0x3F, 0x00, 0x74, 0x1E, 0x8B, 0x91, 0x5C, 0xFF, 0xFF, 0xFF, 0x4C, 0x89, 0xC9, 0x83, 0xE2, 0x3F, 0xC1, 0xE2, 0x16, 0x09, 0xC2, 0xE8, 0xAF, 0x27, 0xAA, 0xFF, 0x48, 0x8B, 0x00 };
+        static const u8 vm_entry[] = { 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0xD8, 0x04, 0x00, 0x00, 0xC5, 0xF9, 0x7F, 0xB4, 0x24, 0xC0, 0x04, 0x00, 0x00, 0x80, 0x79, 0x10, 0x01, 0x0F, 0x85, 0xF8, 0x57, 0x00, 0x00 };
+        static const u8 frame_push[] = { 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCB, 0x48, 0x8B, 0x49, 0x48, 0x44, 0x89, 0xC6, 0x48, 0x89, 0xD7, 0x48, 0x83, 0xC1, 0x38, 0x48, 0x89, 0x4B, 0x48, 0xE8, 0x6F, 0x47, 0x7E, 0x01, 0x89, 0xF0, 0x48 };
+        static const u8 store_slot[] = { 0x89, 0xD0, 0x25, 0xFF, 0xFF, 0x3F, 0x00, 0x3D, 0xFF, 0xFF, 0x3F, 0x00, 0x74, 0x26, 0x48, 0x8B, 0x51, 0x60, 0x41, 0x89, 0xC0, 0x41, 0xC1, 0xE8, 0x03, 0x42, 0x0F, 0xB6, 0x14, 0x02, 0x41, 0x89, 0xC0, 0x41, 0x83, 0xE0, 0x07, 0x44, 0x0F, 0xA3, 0xC2, 0x73, 0x10, 0x0F, 0xAF, 0x41, 0x40, 0x48, 0x03, 0x41, 0x38, 0xC3, 0xB8, 0xFF, 0xFF, 0xFF, 0xFF, 0xEB, 0xD3, 0x31, 0xC0, 0xC3 };
+        natives_scripts_known = natives_code_is(base + 0x3DE1F10, script_call, sizeof script_call) && memcmp((const void *)(base + 0x3DE2550), vm_entry, sizeof vm_entry) == 0 && memcmp((const void *)(base + 0x3DE2390), frame_push, sizeof frame_push) == 0 && memcmp((const void *)(base + 0x52FFC80), store_find, sizeof store_find) == 0 && memcmp((const void *)(base + 0x4DA24A0), store_slot, sizeof store_slot) == 0;
+        if (!natives_scripts_known) {
+                client_log(LOG_WARN, "The game script call and program store code isn't what build 930.048.020 has, so script functions can't be called or listed");
+        }
         return natives_count > 0;
 }
 
@@ -559,6 +569,7 @@ static void natives_own_update(u8 *thread, u32 budget)
         }
         client_tick(NULL);
 }
+
 
 static u8 **natives_own_entry(void)
 {
@@ -2049,6 +2060,191 @@ static void natives_console_run(const char *line)
         client_log(LOG_INFO, "Native: %s", text);
 }
 
+typedef bool (*NativeProgramSeen)(u32 hash, u8 *program, void *user);
+
+static u8 *natives_program_at(const u8 *store, u32 index)
+{
+        const u8 *pool = store - 0xB0;
+        const u8 *used = *(const u8 *const *)(pool + 0x60);
+        if (index == 0x3FFFFF || !used || !((used[index >> 3] >> (index & 7)) & 1)) {
+                return NULL;
+        }
+        const u8 *slot = *(const u8 *const *)(pool + 0x38) + (u32)(index * *(const u32 *)(pool + 0x40));
+        u8 *program = *(u8 *const *)slot;
+        return program && *(const u16 *)(program + 0x18) == 111 ? program : NULL;
+}
+
+static u32 natives_programs(NativeProgramSeen seen, void *user)
+{
+        const u8 *store = natives_scripts_known ? *(const u8 *const *)(natives_base + 0x6C32280) : NULL;
+        if (!store || (*(const uintptr_t *const *)store)[3] != natives_base + 0x52FFC80) {
+                return 0;
+        }
+        const u32 *buckets = *(const u32 *const *)(store - 0x20);
+        u32 bucket_count = *(const u32 *)(store - 0x18);
+        const u8 *entries = *(const u8 *const *)(store - 0x30);
+        u32 found = 0;
+        for (u32 b = 0; buckets && entries && b < bucket_count && b < 0x100000; b++) {
+                u32 at = buckets[b];
+                for (u32 steps = 0; at != 0xFFFFFFFF && steps < 0x10000; steps++) {
+                        const u8 *entry = entries + (size_t)at * 12;
+                        u8 *program = natives_program_at(store, *(const u32 *)(entry + 4) & 0x3FFFFF);
+                        if (program) {
+                                found++;
+                                if (seen && !seen(*(const u32 *)entry, program, user)) {
+                                        return found;
+                                }
+                        }
+                        at = *(const u32 *)(entry + 8);
+                }
+        }
+        return found;
+}
+
+static bool natives_program_match(u32 hash, u8 *program, void *user)
+{
+        u8 **found = user;
+        if (hash == *(const u32 *)found[1]) {
+                found[0] = program;
+                return false;
+        }
+        return true;
+}
+
+static u8 *natives_program_find(u32 hash)
+{
+        u8 *found[2] = { NULL, (u8 *)&hash };
+        __try {
+                natives_programs(natives_program_match, found);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+                found[0] = NULL;
+        }
+        return found[0];
+}
+
+static bool natives_program_show(u32 hash, u8 *program, void *user)
+{
+        u32 *wanted = user;
+        if (!wanted[0] || wanted[0] == hash) {
+                wanted[1]++;
+                client_log(LOG_INFO, "Scripts: 0x%08X at 0x%llx, %u types, %u imports, %u bytes of globals", hash, (unsigned long long)(uintptr_t)program, *(const u32 *)(program + 0x2C), *(const u32 *)(program + 0x144), *(const u32 *)(program + 0x128));
+        }
+        return true;
+}
+
+static void natives_scripts_list(const char *filter)
+{
+        while (*filter == ' ') {
+                filter++;
+        }
+        size_t length = strlen(filter);
+        while (length && filter[length - 1] == ' ') {
+                length--;
+        }
+        u32 wanted[2] = { 0, 0 };
+        if (length > 2 && filter[0] == '0' && (filter[1] == 'x' || filter[1] == 'X')) {
+                wanted[0] = (u32)strtoul(filter, NULL, 16);
+        } else if (length) {
+                wanted[0] = natives_joaat(filter, length);
+        }
+        if (!natives_scripts_known) {
+                client_log(LOG_INFO, "Scripts: the game program store isn't where build 930.048.020 has it");
+                return;
+        }
+        u32 found = 0;
+        bool faulted = false;
+        __try {
+                found = natives_programs(natives_program_show, wanted);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+                faulted = true;
+        }
+        if (faulted) {
+                client_log(LOG_INFO, "Scripts: the program store changed while it was read, so the list is cut short");
+        }
+        client_log(LOG_INFO, "Scripts: %u of %u loaded programs shown", wanted[1], found);
+}
+
+s32 natives_script_call(u32 hash, u32 offset, const u64 *args, u32 argc, u64 *results, u32 retc)
+{
+        uintptr_t block = natives_scripts_known ? natives_block() : 0;
+        u8 *thread = block ? *(u8 **)(block + 0x1478) : NULL;
+        if (!thread || !natives_own || *(u8 **)(thread + 0x8) != natives_own || argc > 32 || retc > 32 || (s32)offset < 0) {
+                return -2;
+        }
+        uintptr_t frames = *(uintptr_t *)(thread + 0x40);
+        uintptr_t frame = *(uintptr_t *)(thread + 0x48);
+        uintptr_t frames_end = *(uintptr_t *)(thread + 0x58);
+        uintptr_t locals = *(uintptr_t *)(thread + 0x68);
+        uintptr_t locals_top = *(uintptr_t *)(thread + 0x70);
+        uintptr_t locals_end = *(uintptr_t *)(thread + 0x78);
+        uintptr_t stack = *(uintptr_t *)(thread + 0x80);
+        uintptr_t stack_end = *(uintptr_t *)(thread + 0x88);
+        uintptr_t stack_top = *(uintptr_t *)(thread + 0x90);
+        bool laid_out = frames && locals && stack && frame + 0x38 >= frames && locals <= locals_top && locals_top <= locals_end && stack <= stack_top && stack_top <= stack_end;
+        if (!laid_out || frame + 56 >= frames_end || locals_top + 32 > locals_end || stack_top + (uintptr_t)argc * 8 > stack_end) {
+                return -2;
+        }
+        u8 *program = natives_program_find(hash);
+        if (!program) {
+                return 0;
+        }
+        u8 state = thread[0x10];
+        uintptr_t bottom = *(uintptr_t *)(thread + 0x50);
+        u32 depth = *(u32 *)(thread + 0x60);
+        u32 calls = *(u32 *)(block + 0xF30);
+        u32 over = *(u32 *)(block + 0xF34);
+        _Alignas(16) u64 cells[32];
+        memcpy(cells, args, (size_t)argc * 8);
+        memset(results, 0, (size_t)retc * 8);
+        s32 status = 1;
+        thread[0x10] = 1;
+        __try {
+                if (!*(u8 *)(block + 0xF48)) {
+                        *(u8 *)(block + 0xF48) = 1;
+                        u64 head;
+                        do {
+                                head = *(volatile u64 *)(natives_base + 0x98C1980);
+                        } while ((u64)InterlockedCompareExchange64((volatile LONG64 *)(natives_base + 0x98C1980), (LONG64)(block + 0xB30), (LONG64)head) != head);
+                        *(u64 *)(block + 0xF40) = head;
+                }
+                *(u32 *)(block + 0xF38) = *(const u32 *)(*(u8 **)(thread + 0x8) + 0x348);
+                *(u32 *)(thread + 0x60) += 1;
+                u64 *pushed = *(u64 **)(thread + 0x90);
+                memcpy(pushed, cells, (size_t)argc * 8);
+                *(u64 **)(thread + 0x90) = pushed + argc;
+                ((void (*)(u8 *, u8 *, u32))(natives_base + 0x3DE2390))(thread, program, offset);
+                uintptr_t outer = *(uintptr_t *)(thread + 0x50);
+                *(uintptr_t *)(thread + 0x50) = *(uintptr_t *)(thread + 0x48);
+                u8 *running = *(u8 **)(block + 0x1478);
+                *(u8 **)(block + 0x1478) = thread;
+                ((void (*)(u8 *))(natives_base + 0x3DE2550))(thread);
+                *(u8 **)(block + 0x1478) = running;
+                *(uintptr_t *)(thread + 0x50) = outer;
+                u64 *top = *(u64 **)(thread + 0x90);
+                u64 returned = (u64)((u8 *)top - (u8 *)pushed);
+                if (top != pushed && thread[0x10] == 2) {
+                        memcpy(results, pushed, (size_t)(returned >> 3 <= retc ? returned : (u64)retc * 8));
+                        *(u64 **)(thread + 0x90) = pushed;
+                }
+                *(u32 *)(thread + 0x60) -= 1;
+                status = thread[0x10] == 2 ? 1 : -1;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+                status = -3;
+        }
+        if (status != 1) {
+                *(uintptr_t *)(thread + 0x48) = frame;
+                *(uintptr_t *)(thread + 0x50) = bottom;
+                *(u32 *)(thread + 0x60) = depth;
+                *(uintptr_t *)(thread + 0x70) = locals_top;
+                *(uintptr_t *)(thread + 0x90) = stack_top;
+                *(u32 *)(block + 0xF30) = calls;
+                *(u32 *)(block + 0xF34) = over;
+                *(u8 **)(block + 0x1478) = thread;
+        }
+        thread[0x10] = state;
+        return status;
+}
+
 void natives_console_frame(void)
 {
         char lines[8][512];
@@ -2065,6 +2261,8 @@ void natives_console_frame(void)
                 size_t length = (size_t)(rest - lines[i]);
                 if (length == 7 && _strnicmp(lines[i], "natives", 7) == 0) {
                         natives_search(rest);
+                } else if (length == 7 && _strnicmp(lines[i], "scripts", 7) == 0) {
+                        natives_scripts_list(rest);
                 } else if (length == 5 && _strnicmp(lines[i], "trace", 5) == 0) {
                         const char *problem = natives_trace_command(rest);
                         if (problem) {
