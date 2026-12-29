@@ -9,11 +9,7 @@ pub fn start() -> State needs { engine.Host } {
                 .None => engine.log("bloodtest has no version")
         }
         engine.log("joaat adder ${engine.joaat("adder")}")
-        let at = engine.Vector3 { x: 1.0, y: 2.0, z: 3.0 }
-        let turned = engine.Quaternion.from_euler(engine.Vector3 { x: 0.1, y: 0.2, z: 0.3 })
-        let back = turned.to_euler()
-        let world = engine.to_world(at, engine.Quaternion.from_heading(1.5707963), engine.Vector3.forward())
-        engine.log("math len ${at.length()} heading ${at.heading()} euler ${back.x} ${back.y} ${back.z} world ${world.x} ${world.y} ${world.z} wrap ${engine.wrap_angle(7.0)} slerp ${turned.slerp(engine.Quaternion.identity(), 0.5).w} look ${engine.Quaternion.look_at(engine.Vector3.right(), engine.Vector3.up()).z}")
+        report.math()
         engine.add_export("ping")
         let _ = engine.watch_task(unnamed.native_61afcd525911dc6c(1, 2000, 0, 0))
         let seen = engine.storage_get("seen") ?? "never"

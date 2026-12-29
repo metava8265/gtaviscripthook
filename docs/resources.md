@@ -59,7 +59,7 @@ Only trust a resource you wrote or read.
 ```ini
 [resource]
 entry = main.wasm
-depends = core, admin
+depends = core, menu
 ```
 
 - They start first.
@@ -74,10 +74,32 @@ An empty resource name reads the metadata of the resource asking.
 ### Building
 
 ```powershell
-./tools/build.ps1 resources/example/main.cpp
+./tools/build.ps1 resources/example
 ```
 
-This compiles one `.c`, `.cpp`, `.blood` or `.cs` file into a `.wasm` next to it.
+This compiles every source file in the folder, subfolders too, into the `entry` of its `resource.ini`.
+
+- A resource is written in one of C and C++, C# or Blood.
+- C and C++ files can be mixed, and each one compiles on its own, then they link.
+- Headers are found next to a file and from the resource folder.
+- In C++ one file has the `Resource { }` block.
+- In C# every `.cs` file is part of one program.
+- In Blood every `.blood` file is part of the resource package.
+- A Blood file can share `namespace resource`, or use its own and be called as `vehicles.spawn()`.
+- Folders named `bin`, `obj`, `build` or starting with a dot are skipped.
+
+One file also works: `./tools/build.ps1 resources/example/main.cpp` gives a `.wasm` next to it.
+
+```
+resources/
+  trainer/
+    resource.ini
+    main.blood
+    vehicles.blood
+    weather.blood
+    teleports/
+      places.blood
+```
 
 On first use it downloads these into `build/`:
 
@@ -490,8 +512,8 @@ sdk = C:/path/to/gtaviscripthook
 The scripthook then compiles a resource when its source is newer than its `.wasm`:
 
 - At game start and while the game runs, checked once a second.
-- The source is the entry name with `.c`, `.cpp`, `.cs` or `.blood`.
-- Any `.c`, `.cpp`, `.h`, `.hpp`, `.cs` or `.blood` file in the folder counts as a change.
+- It builds the whole resource folder, as `tools/build.ps1` does.
+- Any `.c`, `.cpp`, `.h`, `.hpp`, `.cs` or `.blood` file in the folder or its subfolders counts as a change.
 - It runs `tools/build.ps1` of that SDK checkout, in the background, at low priority.
 - Hot reload then restarts the resource.
 - Compiler errors go to `scripthook.log` and the console.

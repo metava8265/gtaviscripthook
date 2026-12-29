@@ -20,29 +20,41 @@ static u64 compiler_written(FILETIME written)
         return (u64)written.dwHighDateTime << 32 | written.dwLowDateTime;
 }
 
-static u64 compiler_newest_source(const wchar_t *root)
+static bool compiler_has(const wchar_t *name, const wchar_t *const *list, size_t count)
+{
+        const wchar_t *dot = wcsrchr(name, L'.');
+        for (size_t i = 0; dot && i < count; i++) {
+                if (_wcsicmp(dot, list[i]) == 0) {
+                        return true;
+                }
+        }
+        return false;
+}
+
+static void compiler_newest(const wchar_t *folder, u32 depth, u64 *newest, bool *sources)
 {
         wchar_t path[600];
-        _snwprintf(path, sizeof path / sizeof *path, L"%ls\\*", root);
+        _snwprintf(path, sizeof path / sizeof *path, L"%ls\\*", folder);
         WIN32_FIND_DATAW found;
         HANDLE search = FindFirstFileW(path, &found);
-        u64 newest = 0;
         while (search != INVALID_HANDLE_VALUE) {
-                const wchar_t *dot = wcsrchr(found.cFileName, L'.');
-                bool watched = false;
-                for (size_t i = 0; dot && !(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && i < sizeof compiler_watched / sizeof *compiler_watched; i++) {
-                        watched = watched || _wcsicmp(dot, compiler_watched[i]) == 0;
-                }
-                u64 written = compiler_written(found.ftLastWriteTime);
-                if (watched && written > newest) {
-                        newest = written;
+                const wchar_t *name = found.cFileName;
+                bool skipped = name[0] == L'.' || _wcsicmp(name, L"bin") == 0 || _wcsicmp(name, L"obj") == 0 || _wcsicmp(name, L"build") == 0;
+                if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                        if (!skipped && depth < 8) {
+                                _snwprintf(path, sizeof path / sizeof *path, L"%ls\\%ls", folder, name);
+                                compiler_newest(path, depth + 1, newest, sources);
+                        }
+                } else if (compiler_has(name, compiler_watched, sizeof compiler_watched / sizeof *compiler_watched)) {
+                        u64 written = compiler_written(found.ftLastWriteTime);
+                        *newest = written > *newest ? written : *newest;
+                        *sources = *sources || compiler_has(name, compiler_sources, sizeof compiler_sources / sizeof *compiler_sources);
                 }
                 if (!FindNextFileW(search, &found)) {
                         FindClose(search);
                         search = INVALID_HANDLE_VALUE;
                 }
         }
-        return newest;
 }
 
 static u64 *compiler_tried_of(const char *name)
@@ -82,10 +94,10 @@ static void compiler_report(const char *name, char *output, bool built)
         }
 }
 
-static void compiler_run(const char *name, const wchar_t *source)
+static void compiler_run(const char *name, const wchar_t *folder)
 {
         wchar_t command[1800];
-        _snwprintf(command, sizeof command / sizeof *command, L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%ls\" \"%ls\"", compiler_script, source);
+        _snwprintf(command, sizeof command / sizeof *command, L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%ls\" \"%ls\"", compiler_script, folder);
         SECURITY_ATTRIBUTES inherit = { .nLength = sizeof inherit, .bInheritHandle = TRUE };
         HANDLE reader = NULL;
         HANDLE writer = NULL;
@@ -173,30 +185,18 @@ static void compiler_scan(void)
                         }
                 }
                 size_t length = strlen(entry);
-                wchar_t base[600];
-                wchar_t source[600] = L"";
-                if (length > 5 && _stricmp(entry + length - 5, ".wasm") == 0 && !strpbrk(entry, "\\/")) {
-                        entry[length - 5] = 0;
-                        wchar_t stem[260];
-                        if (MultiByteToWideChar(CP_UTF8, 0, entry, -1, stem, sizeof stem / sizeof *stem)) {
-                                _snwprintf(base, sizeof base / sizeof *base, L"%ls\\%ls", root, stem);
-                                for (size_t i = 0; !source[0] && i < sizeof compiler_sources / sizeof *compiler_sources; i++) {
-                                        _snwprintf(path, sizeof path / sizeof *path, L"%ls%ls", base, compiler_sources[i]);
-                                        if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
-                                                wcscpy(source, path);
-                                        }
-                                }
-                        }
-                }
-                if (source[0]) {
-                        u64 newest = compiler_newest_source(root);
+                wchar_t wasm[260];
+                if (length > 5 && _stricmp(entry + length - 5, ".wasm") == 0 && !strpbrk(entry, "\\/") && MultiByteToWideChar(CP_UTF8, 0, entry, -1, wasm, sizeof wasm / sizeof *wasm)) {
+                        u64 newest = 0;
+                        bool sources = false;
+                        compiler_newest(root, 0, &newest, &sources);
                         WIN32_FILE_ATTRIBUTE_DATA data;
-                        _snwprintf(path, sizeof path / sizeof *path, L"%ls.wasm", base);
+                        _snwprintf(path, sizeof path / sizeof *path, L"%ls\\%ls", root, wasm);
                         u64 built = GetFileAttributesExW(path, GetFileExInfoStandard, &data) ? compiler_written(data.ftLastWriteTime) : 0;
-                        u64 *tried = compiler_tried_of(name);
+                        u64 *tried = sources ? compiler_tried_of(name) : NULL;
                         if (tried && newest > built && newest != *tried) {
                                 *tried = newest;
-                                compiler_run(name, source);
+                                compiler_run(name, root);
                         }
                 }
                 if (!FindNextFileW(search, &found)) {
