@@ -59,6 +59,9 @@ const Command COMMANDS[] = {
         { "notify", "notify <text> - show a notification" },
         { "restart", "restart <resource> - load a resource again from its folder in resources" },
         { "cost", "cost [seconds] - measure for 5 s, or the seconds given up to 60, what each resource takes of a frame" },
+        { "native", "native <name> [arguments] - call a native: me is your ped, an entity is 32 hex digits, a vector is x y z, #name is its joaat hash" },
+        { "natives", "natives <filter> - list the natives whose name holds the filter, with what they take and give" },
+        { "trace", "trace <native> | count [seconds] | stop - log the calls game scripts make to a native, or count them all" },
         { "help", "help - the commands this console takes" },
         { "history", "history - the last 10 lines typed" },
         { "clear", "clear - empty the console" },
@@ -569,6 +572,12 @@ extern "C" bool console_draw(ImFont *face, float pixels, bool released, bool let
                                                                 console_printed.push_back("cost takes the seconds to measure, from 1 to 60, e.g. cost 10");
                                                         } else if (!client_cost_request((u32)seconds)) {
                                                                 console_printed.push_back("cost: a measurement is already running");
+                                                        }
+                                                } else if (name == "native" && rest.empty()) {
+                                                        console_printed.push_back("native takes a native name and its arguments, e.g. native GET_ENTITY_COORDS me true");
+                                                } else if (name == "native" || name == "natives" || name == "trace") {
+                                                        if (!natives_console_request(line.c_str())) {
+                                                                console_printed.push_back(name + ": 8 commands are already waiting for the next game frame");
                                                         }
                                                 } else if (name == "quit") {
                                                         overlay_quit();

@@ -460,6 +460,53 @@ The scripthook checks resources once a second:
 
 The results are written to the console and `scripthook.log`.
 
+### Natives in the console
+
+The in-game console can look up, call and watch natives without a resource.
+
+`natives <filter>` lists the natives whose name holds the filter, with what they take and give:
+
+```
+natives GET_ENTITY_COORDS
+Natives: ENTITY::GET_ENTITY_COORDS(Entity p0, int p1) -> Vector3
+```
+
+`native <name> [arguments]` calls a native on the next game frame:
+
+```
+native GET_ENTITY_COORDS me true
+Native: GET_ENTITY_COORDS(000200516b33417f8362671e4f8507c5, 1) -> -1337.477 8542.720 2.499
+```
+
+- `me` is the player ped, an entity is 32 hex digits, and a vector is three numbers.
+- `true` and `false` stand for 1 and 0, and `#name` for the joaat hash of the name.
+- Text goes in quotes.
+- A pointer the game reads takes its start value, and every pointer is printed after the call.
+- A native with a pointer of a size not verified yet, or an async native, is not called.
+
+`trace <name>` logs the different calls the game scripts make to one native, up to 200, and `trace stop` ends it with a count:
+
+```
+trace GET_ENTITY_COORDS
+Trace: GET_ENTITY_COORDS(000200516b33417f8362671e4f8507c5, 1) -> -1337.477 8542.720 2.499, script thread 10
+trace stop
+Trace: GET_ENTITY_COORDS was called 286 times by game scripts, 2 different ways
+```
+
+`trace count [seconds]` counts the natives the game scripts call, for 10 s or the seconds given up to 60, and lists the 40 called most:
+
+```
+trace count 10
+Trace: game scripts made 13244 native calls to 68 natives
+Trace: 3005 PLAYER::PLAYER_PED_ID
+```
+
+- Calls made by resources are left out.
+- `trace count` sees the natives that take the game native lock; most do, some maths natives do not.
+- A few natives start in a way the hook can not move, and `trace` says so for those.
+
+The results are written to the console and `scripthook.log`.
+
 ### Load order
 
 `resources/resources.ini`:

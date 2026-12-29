@@ -468,24 +468,25 @@ static bool client_is_game(uintptr_t base)
                 return false;
         }
         const u8 *handler = (const u8 *)(base + 0x4504480);
-        for (size_t at = 0x0E; at < sizeof CLIENT_SHAPE; at++) {
-                bool relative = false;
-                for (size_t k = 0; k < sizeof CLIENT_SHAPE_RELATIVE / sizeof *CLIENT_SHAPE_RELATIVE; k++) {
-                        relative = relative || (at >= CLIENT_SHAPE_RELATIVE[k] && at < CLIENT_SHAPE_RELATIVE[k] + 4);
+        bool same = true;
+        __try {
+                for (size_t at = 0x0E; at < sizeof CLIENT_SHAPE && same; at++) {
+                        bool relative = false;
+                        for (size_t k = 0; k < sizeof CLIENT_SHAPE_RELATIVE / sizeof *CLIENT_SHAPE_RELATIVE; k++) {
+                                relative = relative || (at >= CLIENT_SHAPE_RELATIVE[k] && at < CLIENT_SHAPE_RELATIVE[k] + 4);
+                        }
+                        same = relative || handler[at] == CLIENT_SHAPE[at];
                 }
-                if (!relative && handler[at] != CLIENT_SHAPE[at]) {
-                        return false;
+                for (size_t k = 0; k < sizeof CLIENT_SHAPE_RELATIVE / sizeof *CLIENT_SHAPE_RELATIVE && same; k++) {
+                        s32 relative;
+                        memcpy(&relative, handler + CLIENT_SHAPE_RELATIVE[k], sizeof relative);
+                        uintptr_t to = (uintptr_t)handler + CLIENT_SHAPE_RELATIVE[k] + 4 + (uintptr_t)(intptr_t)relative;
+                        same = to >= base && to < base + 0xB06D000;
                 }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+                same = false;
         }
-        for (size_t k = 0; k < sizeof CLIENT_SHAPE_RELATIVE / sizeof *CLIENT_SHAPE_RELATIVE; k++) {
-                s32 relative;
-                memcpy(&relative, handler + CLIENT_SHAPE_RELATIVE[k], sizeof relative);
-                uintptr_t to = (uintptr_t)handler + CLIENT_SHAPE_RELATIVE[k] + 4 + (uintptr_t)(intptr_t)relative;
-                if (to < base || to >= base + 0xB06D000) {
-                        return false;
-                }
-        }
-        return true;
+        return same;
 }
 
 uintptr_t client_find_game(void)
@@ -779,6 +780,7 @@ void client_tick(void *context)
                 for (size_t i = 0; i < restart_count; i++) {
                         client_restart(restarts[i]);
                 }
+                natives_console_frame();
                 client_input_frame();
                 client_cost_frame();
                 module_events_next_frame();
@@ -859,6 +861,7 @@ static DWORD WINAPI client_watch(void *unused)
                                 client_game_base = base;
                         }
                         if (natives_install(base)) {
+                                natives_trace_prepare();
                                 u8 *handler = (u8 *)(base + 0x4504480);
                                 static const u8 entry[] = { 0xFF, 0x25, 0xFA, 0x00, 0x00, 0x00 };
                                 static const u8 stub[] = { 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x89, 0xF1, 0xFF, 0x15, 0xE6, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x4C, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x28, 0xFF, 0x25, 0xDF, 0x00, 0x00, 0x00 };

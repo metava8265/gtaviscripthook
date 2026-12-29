@@ -1,8 +1,10 @@
 #include "core.h"
 #include <intrin.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#include <tlhelp32.h>
 
 typedef struct NativeContext {
         u64 *args;
@@ -80,6 +82,7 @@ static u32 natives_own_tried;
 static bool natives_own_warned;
 static u32 natives_tls_index = UINT32_MAX;
 static bool natives_tasks_known;
+static _Thread_local u32 natives_inside;
 static bool natives_depth_known;
 static u32 natives_image_size;
 static NativeTask natives_tasks[1024];
@@ -436,12 +439,15 @@ bool natives_install(uintptr_t base)
 
 static bool natives_guarded(uintptr_t handler, NativeContext *context)
 {
+        bool done = true;
+        natives_inside++;
         __try {
                 ((NativeHandler)handler)(context);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return false;
+                done = false;
         }
-        return true;
+        natives_inside--;
+        return done;
 }
 
 void natives_redirect(u64 hash, uintptr_t handler)
@@ -1243,5 +1249,832 @@ void natives_tasks_drop(Resource *owner)
                 if (natives_tasks[i].used && natives_tasks[i].owner == owner) {
                         natives_task_drop(&natives_tasks[i]);
                 }
+        }
+}
+
+typedef struct NativeNamed {
+        u64 hash;
+        const char *space;
+        const char *name;
+        const char *params;
+        const char *result;
+} NativeNamed;
+
+#include "ext/natives/natives_names.h"
+
+typedef struct NativeTraced {
+        uintptr_t handler;
+        u64 hash;
+} NativeTraced;
+
+static NativeTraced natives_traced_by[0x2000];
+static volatile LONG64 natives_trace_counts[0x2000];
+static size_t natives_traced_count;
+static volatile LONG natives_trace_mode;
+static u64 natives_trace_hash;
+static u64 natives_trace_until;
+static u64 natives_trace_calls;
+static u64 natives_trace_seen[4096];
+static u32 natives_trace_seen_count;
+static u32 natives_trace_shown;
+static SRWLOCK natives_trace_lock = SRWLOCK_INIT;
+static SRWLOCK natives_console_lock = SRWLOCK_INIT;
+static char natives_console_lines[8][512];
+static size_t natives_console_count;
+
+static const NativeNamed *natives_named_of(u64 hash)
+{
+        size_t low = 0;
+        size_t high = sizeof natives_named / sizeof *natives_named;
+        while (low < high) {
+                size_t mid = low + (high - low) / 2;
+                if (natives_named[mid].hash < hash) {
+                        low = mid + 1;
+                } else {
+                        high = mid;
+                }
+        }
+        return low < sizeof natives_named / sizeof *natives_named && natives_named[low].hash == hash ? &natives_named[low] : NULL;
+}
+
+static const NativeNamed *natives_named_find(const char *text, size_t length)
+{
+        const char *colons = NULL;
+        for (size_t i = 0; i + 1 < length && !colons; i++) {
+                colons = text[i] == ':' && text[i + 1] == ':' ? text + i : NULL;
+        }
+        const char *name = colons ? colons + 2 : text;
+        size_t name_length = colons ? length - (size_t)(name - text) : length;
+        size_t space_length = colons ? (size_t)(colons - text) : 0;
+        for (size_t i = 0; i < sizeof natives_named / sizeof *natives_named; i++) {
+                const NativeNamed *named = &natives_named[i];
+                bool same = strlen(named->name) == name_length && _strnicmp(named->name, name, name_length) == 0;
+                if (same && (!colons || (strlen(named->space) == space_length && _strnicmp(named->space, text, space_length) == 0))) {
+                        return named;
+                }
+        }
+        return NULL;
+}
+
+static u32 natives_joaat(const char *text, size_t length)
+{
+        u32 hash = 0;
+        for (size_t i = 0; i < length; i++) {
+                hash += (u8)(text[i] >= 'A' && text[i] <= 'Z' ? text[i] + 32 : text[i]);
+                hash += hash << 10;
+                hash ^= hash >> 6;
+        }
+        hash += hash << 3;
+        hash ^= hash >> 11;
+        hash += hash << 15;
+        return hash;
+}
+
+static const char *natives_param_next(const char *at, char *type, size_t type_room, char *name, size_t name_room, u32 *bytes, u32 *direction, u32 *objects)
+{
+        const char *end = strchr(at, ',');
+        size_t length = end ? (size_t)(end - at) : strlen(at);
+        char field[5][64] = { "", "", "0", "0", "0" };
+        size_t which = 0;
+        size_t used = 0;
+        for (size_t i = 0; i < length; i++) {
+                if (at[i] == '|') {
+                        which += which < 4;
+                        used = 0;
+                } else if (used + 1 < sizeof field[which]) {
+                        field[which][used++] = at[i];
+                        field[which][used] = 0;
+                }
+        }
+        snprintf(type, type_room, "%s", field[0]);
+        snprintf(name, name_room, "%s", field[1]);
+        *bytes = (u32)strtoul(field[2], NULL, 10);
+        *direction = (u32)strtoul(field[3], NULL, 10);
+        *objects = (u32)strtoul(field[4], NULL, 10);
+        return end ? end + 1 : at + length;
+}
+
+static u32 natives_type_cells(const char *type)
+{
+        return strcmp(type, "Entity") == 0 || strcmp(type, "Vector3") == 0 ? 2 : strcmp(type, "void") == 0 || strcmp(type, "?") == 0 ? 0 : 1;
+}
+
+static size_t natives_value(char *out, size_t room, const char *type, const u64 *cells)
+{
+        float floats[3];
+        memcpy(floats, cells, strcmp(type, "Vector3") == 0 ? sizeof floats : sizeof *floats);
+        if (strcmp(type, "Entity") == 0) {
+                return (size_t)snprintf(out, room, "%016llx%016llx", cells[1], cells[0]);
+        }
+        if (strcmp(type, "Vector3") == 0) {
+                return (size_t)snprintf(out, room, "%.3f %.3f %.3f", floats[0], floats[1], floats[2]);
+        }
+        if (strcmp(type, "float") == 0) {
+                return (size_t)snprintf(out, room, "%g", floats[0]);
+        }
+        if (strcmp(type, "BOOL") == 0) {
+                return (size_t)snprintf(out, room, "%s", (u32)cells[0] ? "true" : "false");
+        }
+        if (strcmp(type, "int") == 0) {
+                return (size_t)snprintf(out, room, "%d", (s32)cells[0]);
+        }
+        if (strcmp(type, "const char*") == 0) {
+                const char *text = (const char *)(uintptr_t)cells[0];
+                size_t length = 0;
+                while (text && length < 64 && client_readable((uintptr_t)text + length, 1) && text[length]) {
+                        length++;
+                }
+                return text ? (size_t)snprintf(out, room, "\"%.*s\"", (int)length, text) : (size_t)snprintf(out, room, "null");
+        }
+        return (size_t)snprintf(out, room, "0x%llx", cells[0]);
+}
+
+static void natives_describe(char *out, size_t room, const NativeNamed *named, const u64 *args, u32 count)
+{
+        size_t used = (size_t)snprintf(out, room, "%s(", named ? named->name : "?");
+        const char *at = named && strcmp(named->params, "?") != 0 ? named->params : "";
+        u32 cell = 0;
+        bool first = true;
+        while (*at && used < room) {
+                char type[32];
+                char name[64];
+                u32 bytes = 0;
+                u32 direction = 0;
+                u32 objects = 0;
+                at = natives_param_next(at, type, sizeof type, name, sizeof name, &bytes, &direction, &objects);
+                u32 cells = natives_type_cells(type);
+                if (cell + cells > count) {
+                        break;
+                }
+                used += (size_t)snprintf(out + used, room - used, "%s", first ? "" : ", ");
+                if (used < room) {
+                        used += natives_value(out + used, room - used, type, args + cell);
+                }
+                first = false;
+                cell += cells;
+        }
+        for (; cell < count && used < room; cell++) {
+                used += (size_t)snprintf(out + used, room - used, "%s0x%llx", first ? "" : ", ", args[cell]);
+                first = false;
+        }
+        if (used < room) {
+                snprintf(out + used, room - used, ")");
+        }
+}
+
+typedef struct NativeHook {
+        u8 *at;
+        u8 *page;
+        u8 original[16];
+        u32 length;
+        bool on;
+} NativeHook;
+
+static NativeHook natives_lock_hook;
+static NativeHook natives_handler_hook;
+
+static s64 natives_traced_from(uintptr_t at)
+{
+        size_t low = 0;
+        size_t high = natives_traced_count;
+        while (low < high) {
+                size_t mid = low + (high - low) / 2;
+                if (natives_traced_by[mid].handler <= at) {
+                        low = mid + 1;
+                } else {
+                        high = mid;
+                }
+        }
+        return low > 0 && at - natives_traced_by[low - 1].handler < 0x100 ? (s64)(low - 1) : -1;
+}
+
+static void natives_lock_seen(uintptr_t lock, uintptr_t back)
+{
+        if (lock != natives_base + 0x0AAD44E0 || natives_inside || natives_trace_mode != 2) {
+                return;
+        }
+        s64 at = natives_traced_from(back);
+        if (at >= 0) {
+                InterlockedIncrement64(&natives_trace_counts[at]);
+        }
+}
+
+static void natives_trace_record(const u64 *args, u32 count, const u64 *results, u32 result_cells)
+{
+        u64 signature = 0xCBF29CE484222325ull;
+        for (u32 i = 0; i < count + result_cells; i++) {
+                signature = (signature ^ (i < count ? args[i] : results[i - count])) * 0x100000001B3ull;
+        }
+        AcquireSRWLockExclusive(&natives_trace_lock);
+        natives_trace_calls++;
+        bool seen = false;
+        for (u32 i = 0; i < natives_trace_seen_count && !seen; i++) {
+                seen = natives_trace_seen[i] == signature;
+        }
+        bool show = !seen && natives_trace_shown < 200;
+        if (!seen && natives_trace_seen_count < sizeof natives_trace_seen / sizeof *natives_trace_seen) {
+                natives_trace_seen[natives_trace_seen_count++] = signature;
+        }
+        natives_trace_shown += show;
+        u32 shown = natives_trace_shown;
+        ReleaseSRWLockExclusive(&natives_trace_lock);
+        if (!show) {
+                return;
+        }
+        const NativeNamed *named = natives_named_of(natives_trace_hash);
+        char line[1024];
+        natives_describe(line, sizeof line, named, args, count);
+        size_t used = strlen(line);
+        if (named && result_cells && used < sizeof line) {
+                used += (size_t)snprintf(line + used, sizeof line - used, " -> ");
+                if (used < sizeof line) {
+                        natives_value(line + used, sizeof line - used, named->result, results);
+                }
+        }
+        s64 frame = 0;
+        s64 thread = 0;
+        if (natives_frame(&frame, &thread)) {
+                client_log(LOG_INFO, "Trace: %s, script thread %lld", line, thread);
+        } else {
+                client_log(LOG_INFO, "Trace: %s", line);
+        }
+        if (shown == 200) {
+                client_log(LOG_INFO, "Trace: 200 different calls are shown, the rest are counted; trace stop ends the trace");
+        }
+}
+
+static void natives_traced(NativeContext *context, uintptr_t trampoline)
+{
+        if (natives_trace_mode != 1 || natives_inside || context->count < 0) {
+                ((NativeHandler)trampoline)(context);
+                return;
+        }
+        u64 args[32];
+        u32 count = context->count < 32 ? (u32)context->count : 32;
+        memcpy(args, context->args, (size_t)count * 8);
+        ((NativeHandler)trampoline)(context);
+        const NativeNamed *named = natives_named_of(natives_trace_hash);
+        u32 result_cells = named ? natives_type_cells(named->result) : 0;
+        u64 results[2] = { 0, 0 };
+        memcpy(results, context->results, (size_t)result_cells * 8);
+        natives_trace_record(args, count, results, result_cells);
+}
+
+static int natives_traced_order(const void *left, const void *right)
+{
+        uintptr_t a = ((const NativeTraced *)left)->handler;
+        uintptr_t b = ((const NativeTraced *)right)->handler;
+        return a < b ? -1 : a > b;
+}
+
+void natives_trace_prepare(void)
+{
+        natives_traced_count = 0;
+        for (size_t slot = 0; slot < sizeof natives_hashes / sizeof *natives_hashes && natives_traced_count < sizeof natives_traced_by / sizeof *natives_traced_by; slot++) {
+                if (natives_hashes[slot]) {
+                        natives_traced_by[natives_traced_count++] = (NativeTraced){ natives_handlers[slot], natives_hashes[slot] };
+                }
+        }
+        qsort(natives_traced_by, natives_traced_count, sizeof *natives_traced_by, natives_traced_order);
+}
+
+static u32 natives_prologue(const u8 *code)
+{
+        u32 at = 0;
+        while (at < 5) {
+                const u8 *c = code + at;
+                if (c[0] >= 0x50 && c[0] <= 0x57) {
+                        at += 1;
+                } else if (c[0] == 0x41 && c[1] >= 0x50 && c[1] <= 0x57) {
+                        at += 2;
+                } else if (c[0] == 0x48 && c[1] == 0x83 && c[2] == 0xEC) {
+                        at += 4;
+                } else if (c[0] == 0x48 && c[1] == 0x81 && c[2] == 0xEC) {
+                        at += 7;
+                } else if (c[0] == 0x83 && c[1] == 0x79 && c[2] == 0x10 && c[3] == 0x00) {
+                        at += 4;
+                } else {
+                        return 0;
+                }
+        }
+        return at;
+}
+
+static bool natives_patch(u8 *at, const u8 *bytes, u32 length)
+{
+        DWORD me = GetCurrentThreadId();
+        DWORD process = GetCurrentProcessId();
+        for (u32 attempt = 0; attempt < 20; attempt++) {
+                static HANDLE threads[4096];
+                u32 count = 0;
+                HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+                THREADENTRY32 entry = { .dwSize = sizeof entry };
+                for (BOOL more = snapshot != INVALID_HANDLE_VALUE && Thread32First(snapshot, &entry); more && count < 4096; more = Thread32Next(snapshot, &entry)) {
+                        if (entry.th32OwnerProcessID != process || entry.th32ThreadID == me) {
+                                continue;
+                        }
+                        HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, entry.th32ThreadID);
+                        if (thread && SuspendThread(thread) != (DWORD)-1) {
+                                threads[count++] = thread;
+                        } else if (thread) {
+                                CloseHandle(thread);
+                        }
+                }
+                if (snapshot != INVALID_HANDLE_VALUE) {
+                        CloseHandle(snapshot);
+                }
+                bool clear = true;
+                for (u32 i = 0; i < count && clear; i++) {
+                        _Alignas(16) CONTEXT context = { .ContextFlags = CONTEXT_CONTROL };
+                        clear = GetThreadContext(threads[i], &context) && (context.Rip <= (DWORD64)(uintptr_t)at || context.Rip >= (DWORD64)(uintptr_t)(at + length));
+                }
+                DWORD old = 0;
+                bool written = clear && VirtualProtect(at, length, PAGE_EXECUTE_READWRITE, &old);
+                if (written) {
+                        memcpy(at, bytes, length);
+                        VirtualProtect(at, length, old, &old);
+                        FlushInstructionCache(GetCurrentProcess(), at, length);
+                }
+                for (u32 i = 0; i < count; i++) {
+                        ResumeThread(threads[i]);
+                        CloseHandle(threads[i]);
+                }
+                if (written || clear) {
+                        return written;
+                }
+                Sleep(1);
+        }
+        return false;
+}
+
+static const char *natives_hook_on(NativeHook *hook, u8 *at, const u8 *stub, size_t stub_size, uintptr_t function, bool unwind)
+{
+        u32 length = natives_prologue(at);
+        if (!length) {
+                return "its first instructions aren't ones the hook can move";
+        }
+        u8 *page = hook->at == at ? hook->page : client_page_near(at);
+        s64 jump = page ? (s64)(intptr_t)page - (s64)(intptr_t)(at + 5) : 0;
+        if (!page || jump != (s32)jump) {
+                return "no memory near the game code was free";
+        }
+        if (page != hook->page) {
+                memcpy(page, stub, stub_size);
+                memcpy(page + 0x80, at, length);
+                static const u8 back[] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };
+                u64 resume = (u64)(uintptr_t)(at + length);
+                u64 trampoline = (u64)(uintptr_t)(page + 0x80);
+                u64 target = (u64)function;
+                memcpy(page + 0x80 + length, back, sizeof back);
+                memcpy(page + 0x80 + length + sizeof back, &resume, sizeof resume);
+                memcpy(page + 0x100, &trampoline, sizeof trampoline);
+                memcpy(page + 0x108, &target, sizeof target);
+                if (unwind) {
+                        static const u8 info[] = { 0x01, 0x0A, 0x05, 0x00, 0x0A, 0x42, 0x06, 0x90, 0x04, 0x80, 0x02, 0x20, 0x01, 0x10, 0x00, 0x00 };
+                        memcpy(page + 0x120, info, sizeof info);
+                        RUNTIME_FUNCTION *functions = (RUNTIME_FUNCTION *)(page + 0x140);
+                        functions[0] = (RUNTIME_FUNCTION){ .BeginAddress = 0, .EndAddress = (DWORD)stub_size, .UnwindData = 0x120 };
+                        RtlAddFunctionTable(functions, 1, (DWORD64)(uintptr_t)page);
+                }
+                DWORD old = 0;
+                VirtualProtect(page, 0x1000, PAGE_EXECUTE_READ, &old);
+                FlushInstructionCache(GetCurrentProcess(), page, 0x1000);
+                hook->page = page;
+        }
+        hook->at = at;
+        hook->length = length;
+        memcpy(hook->original, at, length);
+        u8 patched[16];
+        s32 relative = (s32)jump;
+        patched[0] = 0xE9;
+        memcpy(patched + 1, &relative, sizeof relative);
+        memset(patched + 5, 0xCC, length - 5);
+        if (!natives_patch(at, patched, length)) {
+                return "the game code couldn't be changed while the game threads were paused";
+        }
+        hook->on = true;
+        return NULL;
+}
+
+static void natives_hook_off(NativeHook *hook)
+{
+        if (hook->on && natives_patch(hook->at, hook->original, hook->length)) {
+                hook->on = false;
+        } else if (hook->on) {
+                client_log(LOG_WARN, "Trace: the game code at 0x%llx couldn't be put back yet, so it stays watched and the watch does nothing", (unsigned long long)(uintptr_t)hook->at);
+        }
+}
+
+static int natives_count_order(const void *left, const void *right)
+{
+        u64 a = (u64)natives_trace_counts[*(const u32 *)left];
+        u64 b = (u64)natives_trace_counts[*(const u32 *)right];
+        return a > b ? -1 : a < b;
+}
+
+static void natives_trace_report(void)
+{
+        static u32 order[sizeof natives_traced_by / sizeof *natives_traced_by];
+        u64 total = 0;
+        u32 called = 0;
+        for (u32 i = 0; i < natives_traced_count; i++) {
+                order[i] = i;
+                total += (u64)natives_trace_counts[i];
+                called += natives_trace_counts[i] != 0;
+        }
+        qsort(order, natives_traced_count, sizeof *order, natives_count_order);
+        client_log(LOG_INFO, "Trace: game scripts made %llu native calls to %u natives", total, called);
+        for (u32 i = 0; i < natives_traced_count && i < 40 && natives_trace_counts[order[i]]; i++) {
+                const NativeNamed *named = natives_named_of(natives_traced_by[order[i]].hash);
+                client_log(LOG_INFO, "Trace: %10lld %s::%s", (long long)natives_trace_counts[order[i]], named ? named->space : "?", named ? named->name : "?");
+        }
+}
+
+static void natives_trace_stop(void)
+{
+        LONG mode = InterlockedExchange(&natives_trace_mode, 0);
+        if (mode == 1) {
+                natives_hook_off(&natives_handler_hook);
+                const NativeNamed *named = natives_named_of(natives_trace_hash);
+                AcquireSRWLockExclusive(&natives_trace_lock);
+                u64 calls = natives_trace_calls;
+                u32 ways = natives_trace_seen_count;
+                ReleaseSRWLockExclusive(&natives_trace_lock);
+                client_log(LOG_INFO, "Trace: %s was called %llu times by game scripts, %u different ways", named ? named->name : "?", calls, ways);
+        } else if (mode == 2) {
+                natives_hook_off(&natives_lock_hook);
+                natives_trace_report();
+        }
+}
+
+static const char *natives_trace_command(const char *text)
+{
+        while (*text == ' ') {
+                text++;
+        }
+        size_t length = strlen(text);
+        while (length && text[length - 1] == ' ') {
+                length--;
+        }
+        if (!natives_traced_count) {
+                return "trace isn't ready: no native handlers were found";
+        }
+        if (length == 4 && _strnicmp(text, "stop", 4) == 0) {
+                if (!natives_trace_mode) {
+                        return "trace: nothing is being traced";
+                }
+                natives_trace_stop();
+                return NULL;
+        }
+        if (length >= 5 && _strnicmp(text, "count", 5) == 0 && (length == 5 || text[5] == ' ')) {
+                u32 seconds = length > 5 ? (u32)strtoul(text + 6, NULL, 10) : 10;
+                if (seconds < 1 || seconds > 60) {
+                        return "trace count takes the seconds to count, from 1 to 60, e.g. trace count 10";
+                }
+                natives_trace_stop();
+                for (u32 i = 0; i < natives_traced_count; i++) {
+                        natives_trace_counts[i] = 0;
+                }
+                static const u8 stub[] = { 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x54, 0x24, 0x48, 0xFF, 0x15, 0xF3, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x28, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0xFF, 0x25, 0xDB, 0x00, 0x00, 0x00 };
+                natives_trace_until = GetTickCount64() + (u64)seconds * 1000;
+                InterlockedExchange(&natives_trace_mode, 2);
+                const char *why = natives_hook_on(&natives_lock_hook, (u8 *)(natives_base + 0x4B40), stub, sizeof stub, (uintptr_t)natives_lock_seen, true);
+                if (why) {
+                        InterlockedExchange(&natives_trace_mode, 0);
+                        client_log(LOG_WARN, "Trace: the native lock can't be watched: %s", why);
+                        return NULL;
+                }
+                client_log(LOG_INFO, "Trace: counting the natives game scripts call for %u s", seconds);
+                return NULL;
+        }
+        const NativeNamed *named = length ? natives_named_find(text, length) : NULL;
+        if (!named) {
+                return "trace takes a native name, count [seconds] or stop, e.g. trace GET_ENTITY_COORDS";
+        }
+        uintptr_t handler = 0;
+        for (u32 i = 0; i < natives_traced_count && !handler; i++) {
+                handler = natives_traced_by[i].hash == named->hash ? natives_traced_by[i].handler : 0;
+        }
+        if (!handler) {
+                return "trace: that native has no handler in this game";
+        }
+        natives_trace_stop();
+        AcquireSRWLockExclusive(&natives_trace_lock);
+        natives_trace_hash = named->hash;
+        natives_trace_calls = 0;
+        natives_trace_seen_count = 0;
+        natives_trace_shown = 0;
+        ReleaseSRWLockExclusive(&natives_trace_lock);
+        static const u8 stub[] = { 0x48, 0x8B, 0x15, 0xF9, 0x00, 0x00, 0x00, 0xFF, 0x25, 0xFB, 0x00, 0x00, 0x00 };
+        InterlockedExchange(&natives_trace_mode, 1);
+        const char *why = natives_hook_on(&natives_handler_hook, (u8 *)handler, stub, sizeof stub, (uintptr_t)natives_traced, false);
+        if (why) {
+                InterlockedExchange(&natives_trace_mode, 0);
+                client_log(LOG_WARN, "Trace: %s can't be watched: %s", named->name, why);
+                return NULL;
+        }
+        client_log(LOG_INFO, "Trace: logging the different calls game scripts make to %s::%s", named->space, named->name);
+        return NULL;
+}
+
+static void natives_search(const char *filter)
+{
+        while (*filter == ' ') {
+                filter++;
+        }
+        size_t length = strlen(filter);
+        u32 found = 0;
+        for (size_t i = 0; i < sizeof natives_named / sizeof *natives_named; i++) {
+                const NativeNamed *named = &natives_named[i];
+                char full[160];
+                snprintf(full, sizeof full, "%s::%s", named->space, named->name);
+                bool match = length == 0;
+                for (size_t k = 0; full[k] && !match; k++) {
+                        match = _strnicmp(full + k, filter, length) == 0;
+                }
+                if (!match) {
+                        continue;
+                }
+                found++;
+                if (found > 40) {
+                        continue;
+                }
+                char line[1024];
+                size_t used = (size_t)snprintf(line, sizeof line, "%s(", full);
+                const char *at = strcmp(named->params, "?") != 0 ? named->params : "";
+                bool first = true;
+                while (*at && used < sizeof line) {
+                        char type[32];
+                        char name[64];
+                        u32 bytes = 0;
+                        u32 direction = 0;
+                        u32 objects = 0;
+                        at = natives_param_next(at, type, sizeof type, name, sizeof name, &bytes, &direction, &objects);
+                        used += (size_t)snprintf(line + used, sizeof line - used, "%s%s %s", first ? "" : ", ", type, name);
+                        first = false;
+                }
+                if (used < sizeof line) {
+                        snprintf(line + used, sizeof line - used, "%s) -> %s", strcmp(named->params, "?") == 0 ? "?" : "", named->result);
+                }
+                client_log(LOG_INFO, "Natives: %s", line);
+        }
+        if (found > 40) {
+                client_log(LOG_INFO, "Natives: %u more match, so the filter can be narrowed", found - 40);
+        } else if (!found) {
+                client_log(LOG_INFO, "Natives: no native matches \"%s\"", filter);
+        }
+}
+
+bool natives_console_request(const char *line)
+{
+        AcquireSRWLockExclusive(&natives_console_lock);
+        bool queued = natives_console_count < sizeof natives_console_lines / sizeof *natives_console_lines;
+        if (queued) {
+                snprintf(natives_console_lines[natives_console_count++], sizeof *natives_console_lines, "%s", line);
+        }
+        ReleaseSRWLockExclusive(&natives_console_lock);
+        return queued;
+}
+
+static size_t natives_tokens(const char *line, char tokens[40][256])
+{
+        size_t count = 0;
+        const char *at = line;
+        while (*at && count < 40) {
+                while (*at == ' ') {
+                        at++;
+                }
+                if (!*at) {
+                        break;
+                }
+                bool quoted = *at == '"';
+                at += quoted;
+                size_t used = 0;
+                while (*at && (quoted ? *at != '"' : *at != ' ')) {
+                        if (used + 1 < 256) {
+                                tokens[count][used++] = *at;
+                        }
+                        at++;
+                }
+                at += quoted && *at == '"';
+                tokens[count++][used] = 0;
+        }
+        return count;
+}
+
+static bool natives_parse(const char *type, char tokens[40][256], size_t count, size_t *next, u64 *cells)
+{
+        size_t at = *next;
+        char *end = NULL;
+        if (strcmp(type, "Vector3") == 0) {
+                if (at + 3 > count) {
+                        return false;
+                }
+                float xyz[3];
+                for (int k = 0; k < 3; k++) {
+                        xyz[k] = strtof(tokens[at + k], &end);
+                        if (end == tokens[at + k] || *end) {
+                                return false;
+                        }
+                }
+                cells[0] = 0;
+                cells[1] = 0;
+                memcpy(cells, xyz, sizeof xyz);
+                *next = at + 3;
+                return true;
+        }
+        if (at >= count) {
+                return false;
+        }
+        const char *token = tokens[at];
+        *next = at + 1;
+        if (strcmp(type, "Entity") == 0) {
+                if (_stricmp(token, "me") == 0) {
+                        u64 results[4] = { 0, 0, 0, 0 };
+                        bool done = natives_call(0x6471F11FF69D8A77ull, NULL, 0, results);
+                        cells[0] = results[0];
+                        cells[1] = results[1];
+                        return done;
+                }
+                if (strcmp(token, "0") == 0) {
+                        cells[0] = 0;
+                        cells[1] = 0;
+                        return true;
+                }
+                if (strlen(token) != 32) {
+                        return false;
+                }
+                char high[17];
+                memcpy(high, token, 16);
+                high[16] = 0;
+                cells[1] = strtoull(high, &end, 16);
+                if (*end) {
+                        return false;
+                }
+                cells[0] = strtoull(token + 16, &end, 16);
+                return !*end;
+        }
+        if (strcmp(type, "float") == 0) {
+                float value = strtof(token, &end);
+                cells[0] = 0;
+                memcpy(cells, &value, sizeof value);
+                return end != token && !*end;
+        }
+        if (strcmp(type, "BOOL") == 0) {
+                bool yes = _stricmp(token, "true") == 0 || strcmp(token, "1") == 0;
+                cells[0] = yes;
+                return yes || _stricmp(token, "false") == 0 || strcmp(token, "0") == 0;
+        }
+        if (token[0] == '#') {
+                cells[0] = natives_joaat(token + 1, strlen(token + 1));
+                return true;
+        }
+        if (_stricmp(token, "true") == 0 || _stricmp(token, "false") == 0) {
+                cells[0] = _stricmp(token, "true") == 0;
+                return true;
+        }
+        u64 value = token[0] == '-' ? (u64)strtoll(token, &end, 0) : strtoull(token, &end, 0);
+        cells[0] = strcmp(type, "int") == 0 ? (u64)(u32)value : value;
+        return end != token && !*end;
+}
+
+static void natives_console_run(const char *line)
+{
+        static char tokens[40][256];
+        size_t count = natives_tokens(line, tokens);
+        const NativeNamed *named = count ? natives_named_find(tokens[0], strlen(tokens[0])) : NULL;
+        if (!named) {
+                client_log(LOG_INFO, "Native: no native is named %s, natives <filter> searches them", count ? tokens[0] : "");
+                return;
+        }
+        if (strcmp(named->params, "?") == 0) {
+                client_log(LOG_INFO, "Native: the arguments of %s aren't known, so the console can't call it", named->name);
+                return;
+        }
+        if (natives_is_async(named->hash)) {
+                client_log(LOG_INFO, "Native: %s is an async native, and the console calls the others only", named->name);
+                return;
+        }
+        _Alignas(16) u64 cells[32] = { 0 };
+        static _Alignas(16) u8 held[8][256];
+        static char texts[8][256];
+        char pointee[8][32];
+        u32 held_cell[8];
+        u32 held_bytes[8];
+        u32 helds = 0;
+        u32 text_count = 0;
+        u32 cell = 0;
+        size_t next = 1;
+        const char *at = named->params;
+        const char *problem = NULL;
+        while (*at && !problem) {
+                char type[32];
+                char name[64];
+                u32 bytes = 0;
+                u32 direction = 0;
+                u32 objects = 0;
+                at = natives_param_next(at, type, sizeof type, name, sizeof name, &bytes, &direction, &objects);
+                size_t type_length = strlen(type);
+                bool pointer = type_length && (type[type_length - 1] == '*' || type[type_length - 1] == '&') && strcmp(type, "const char*") != 0;
+                if (cell + natives_type_cells(type) > 32) {
+                        problem = "takes more argument cells than a native call carries";
+                } else if (strcmp(type, "const char*") == 0) {
+                        if (next >= count || text_count == 8) {
+                                problem = "needs a text for one of its arguments";
+                        } else {
+                                snprintf(texts[text_count], sizeof texts[text_count], "%s", tokens[next++]);
+                                cells[cell++] = (u64)(uintptr_t)texts[text_count++];
+                        }
+                } else if (pointer) {
+                        if (!bytes || objects || helds == 8) {
+                                problem = "has a pointer whose size the game uses isn't verified, so the console doesn't call it";
+                                break;
+                        }
+                        snprintf(pointee[helds], sizeof pointee[helds], "%.*s", (int)(type_length - 1), type);
+                        if (strcmp(pointee[helds], "Any") == 0) {
+                                snprintf(pointee[helds], sizeof pointee[helds], "bytes");
+                        }
+                        memset(held[helds], 0, sizeof held[helds]);
+                        if (strcmp(pointee[helds], "bytes") == 0 && bytes == 16) {
+                                snprintf(pointee[helds], sizeof pointee[helds], "Entity");
+                        }
+                        if (direction & 1) {
+                                u64 start[2] = { 0, 0 };
+                                if (!natives_parse(strcmp(pointee[helds], "bytes") == 0 ? "Any" : pointee[helds], tokens, count, &next, start)) {
+                                        problem = "needs the start value of a pointer it reads";
+                                        break;
+                                }
+                                memcpy(held[helds], start, bytes < sizeof start ? bytes : sizeof start);
+                        }
+                        held_cell[helds] = cell;
+                        held_bytes[helds] = bytes;
+                        cells[cell++] = (u64)(uintptr_t)held[helds++];
+                } else if (!natives_parse(type, tokens, count, &next, cells + cell)) {
+                        problem = "was given an argument it can't read";
+                } else {
+                        cell += natives_type_cells(type);
+                }
+        }
+        if (!problem && next < count) {
+                problem = "was given more arguments than it takes";
+        }
+        if (problem) {
+                client_log(LOG_INFO, "Native: %s %s; natives %s shows what it takes", named->name, problem, named->name);
+                return;
+        }
+        u64 results[4] = { 0, 0, 0, 0 };
+        char text[1024];
+        natives_describe(text, sizeof text, named, cells, cell);
+        if (!natives_call(named->hash, cells, cell, results)) {
+                client_log(LOG_INFO, "Native: %s didn't run (it faulted, or isn't found in this game)", text);
+                return;
+        }
+        size_t used = strlen(text);
+        if (natives_type_cells(named->result) && used < sizeof text) {
+                used += (size_t)snprintf(text + used, sizeof text - used, " -> ");
+                if (used < sizeof text) {
+                        used += natives_value(text + used, sizeof text - used, named->result, results);
+                }
+        }
+        for (u32 k = 0; k < helds && used < sizeof text; k++) {
+                used += (size_t)snprintf(text + used, sizeof text - used, "; cell %u = ", held_cell[k]);
+                if (strcmp(pointee[k], "bytes") == 0) {
+                        for (u32 b = 0; b < held_bytes[k] && b < 32 && used < sizeof text; b++) {
+                                used += (size_t)snprintf(text + used, sizeof text - used, "%02x", held[k][b]);
+                        }
+                } else if (used < sizeof text) {
+                        used += natives_value(text + used, sizeof text - used, pointee[k], (const u64 *)held[k]);
+                }
+        }
+        client_log(LOG_INFO, "Native: %s", text);
+}
+
+void natives_console_frame(void)
+{
+        char lines[8][512];
+        AcquireSRWLockExclusive(&natives_console_lock);
+        size_t count = natives_console_count;
+        memcpy(lines, natives_console_lines, sizeof lines);
+        natives_console_count = 0;
+        ReleaseSRWLockExclusive(&natives_console_lock);
+        for (size_t i = 0; i < count; i++) {
+                const char *rest = lines[i];
+                while (*rest && *rest != ' ') {
+                        rest++;
+                }
+                size_t length = (size_t)(rest - lines[i]);
+                if (length == 7 && _strnicmp(lines[i], "natives", 7) == 0) {
+                        natives_search(rest);
+                } else if (length == 5 && _strnicmp(lines[i], "trace", 5) == 0) {
+                        const char *problem = natives_trace_command(rest);
+                        if (problem) {
+                                client_log(LOG_INFO, "%s", problem);
+                        }
+                } else {
+                        natives_console_run(rest);
+                }
+        }
+        if (natives_trace_mode == 2 && GetTickCount64() >= natives_trace_until) {
+                natives_trace_stop();
         }
 }

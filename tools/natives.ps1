@@ -322,10 +322,30 @@ if ($sizes.Count -eq 0) {
 }
 $layout.AddRange([string[]]@("};", ""))
 
+$named = New-Object System.Collections.Generic.List[object]
+foreach ($space in $database.PSObject.Properties) {
+        foreach ($native in $space.Value.PSObject.Properties) {
+                $entry = $native.Value
+                $params = "?"
+                if ($null -ne $entry.params) {
+                        $params = (@($entry.params | ForEach-Object { "{0}|{1}|{2}|{3}|{4}" -f $_.type, $_.name, $(if ($null -ne $_.bytes) { [int]$_.bytes } else { 0 }), $(if ($null -ne $_.direction) { @{ "in" = 1; "out" = 2; "inout" = 3 }[[string]$_.direction] } else { 0 }), $(if ($_.objects -eq $true) { 1 } else { 0 }) }) -join ",")
+                }
+                $result = if ($null -ne $entry.return_type) { [string]$entry.return_type } else { "?" }
+                $named.Add([pscustomobject]@{ Hash = [Convert]::ToUInt64($native.Name.Substring(2), 16); Space = $space.Name; Name = [string]$entry.name; Params = $params; Result = $result })
+        }
+}
+$names = New-Object System.Collections.Generic.List[string]
+$names.Add("static const NativeNamed natives_named[] = {")
+foreach ($row in ($named | Sort-Object Hash)) {
+        $names.Add(("        {{ 0x{0:X16}ull, `"{1}`", `"{2}`", `"{3}`", `"{4}`" }}," -f $row.Hash, $row.Space.Replace('\', '\\').Replace('"', '\"'), $row.Name.Replace('\', '\\').Replace('"', '\"'), $row.Params.Replace('\', '\\').Replace('"', '\"'), $row.Result.Replace('\', '\\').Replace('"', '\"')))
+}
+$names.AddRange([string[]]@("};", ""))
+
 $encoding = New-Object System.Text.UTF8Encoding $false
 [System.IO.File]::WriteAllText((Join-Path $natives "natives.h"), ($cpp -join "`n"), $encoding)
 [System.IO.File]::WriteAllText((Join-Path $natives "natives.blood"), (($blood -join "`n").TrimEnd("`n") + "`n"), $encoding)
 [System.IO.File]::WriteAllText((Join-Path $natives "natives.cs"), ($cs -join "`n"), $encoding)
 [System.IO.File]::WriteAllText((Join-Path $natives "natives_layout.h"), ($layout -join "`n"), $encoding)
+[System.IO.File]::WriteAllText((Join-Path $natives "natives_names.h"), ($names -join "`n"), $encoding)
 Write-Host ("{0} natives written to ext\natives\natives.h, natives.blood and natives.cs" -f $rows.Count)
 exit 0
