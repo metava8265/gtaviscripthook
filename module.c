@@ -221,10 +221,19 @@ u64 module_memory_bytes(Resource *resource)
         return resource->ready ? wasmtime_memory_data_size(wasmtime_store_context(resource->store), &resource->memory) : 0;
 }
 
+static void module_fuel_set(Resource *resource, wasmtime_context_t *context)
+{
+        wasmtime_error_t *error = wasmtime_context_set_fuel(context, resource->started ? 100000000 : 1000000000);
+        if (error) {
+                wasmtime_error_delete(error);
+        }
+}
+
 static bool module_call(Resource *resource, const wasmtime_func_t *function, const wasmtime_val_t *args, size_t count, const char *what)
 {
         wasmtime_context_t *context = wasmtime_store_context(resource->store);
         wasmtime_context_set_epoch_deadline(context, 50);
+        module_fuel_set(resource, context);
         wasm_trap_t *trap = NULL;
         Resource *outer = module_running;
         module_running = resource;
@@ -776,6 +785,7 @@ bool module_load(Resource *resource)
         if (!module_engine) {
                 wasm_config_t *config = wasm_config_new();
                 wasmtime_config_epoch_interruption_set(config, true);
+                wasmtime_config_consume_fuel_set(config, true);
                 module_engine = wasm_engine_new_with_config(config);
                 HANDLE thread = CreateThread(NULL, 0, module_epoch, module_engine, 0, NULL);
                 if (thread) {
@@ -826,6 +836,7 @@ bool module_load(Resource *resource)
         }
         wasmtime_context_t *context = wasmtime_store_context(resource->store);
         wasmtime_context_set_epoch_deadline(context, 50);
+        module_fuel_set(resource, context);
         resource->linker = wasmtime_linker_new(module_engine);
         error = wasmtime_linker_define_wasi(resource->linker);
         if (!error) {
@@ -891,6 +902,7 @@ void module_start(Resource *resource)
         if (resource->loaded && !module_call(resource, &resource->start, NULL, 0, "its start")) {
                 module_free(resource);
         }
+        resource->started = resource->loaded;
 }
 
 void module_tick(Resource *resource, s64 now)
@@ -930,4 +942,5 @@ void module_free(Resource *resource)
         resource->stops = false;
         resource->ready = false;
         resource->loaded = false;
+        resource->started = false;
 }

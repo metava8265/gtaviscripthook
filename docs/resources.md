@@ -36,6 +36,13 @@ entry = main.wasm
 memory = 256
 ```
 
+Each call into a resource may run a fixed amount of code, counted in fuel, about one per WebAssembly instruction:
+
+- 1,000,000,000 while it loads and starts.
+- 100,000,000 for each tick, event, export and stop after that.
+
+A call that runs out of fuel, or runs for more than half a second, stops the resource until it is restarted.
+
 `trusted = true` lets a resource call any native with any arguments, unchecked.
 
 Only trust a resource you wrote or read.

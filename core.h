@@ -47,6 +47,7 @@ typedef struct Resource {
         bool stops;
         bool ready;
         bool loaded;
+        bool started;
         bool faulted;
 } Resource;
 
