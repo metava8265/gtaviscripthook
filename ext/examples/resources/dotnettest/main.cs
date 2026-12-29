@@ -18,7 +18,7 @@ public static class Resource {
                 });
                 Engine.OnStop(() => Engine.Log("dotnettest stopped"));
                 ulong started = Engine.NowMs();
-                int waited = _UNNAMED._START_SCRIPT_TIMER(1, 2000, 0, 0);
+                int waited = _UNNAMED._0X61AFCD525911DC6C(1, 2000, 0, 0);
                 Engine.OnTaskEnd(waited, end => Engine.Log("task wait ended with status", end.Status, "after", Engine.NowMs() - started, "ms"));
                 int runs = int.Parse(Engine.Storage.Get("runs") ?? "0") + 1;
                 Engine.Log("storage runs", runs, "kept", Engine.Storage.Set("runs", runs.ToString()), "keys", Engine.Storage.Count);

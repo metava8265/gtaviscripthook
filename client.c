@@ -936,7 +936,7 @@ static DWORD WINAPI client_watch(void *unused)
                                                 u8 *resume = chained ? timer_handler + 5 + next_relative : timer_handler + 5;
                                                 u8 *timer_page = known ? client_page_near(timer_handler) : NULL;
                                                 s64 to_timer = timer_page ? (s64)(intptr_t)timer_page - (s64)(intptr_t)(timer_handler + 5) : 0;
-                                                const char *timer = !known ? "GET_GAME_TIMER's handler isn't the code this scripthook knows (another game version, or another program changed it)" : !timer_page ? "no memory near the game code was free for the hook" : to_timer != (s32)to_timer ? "the memory found is too far from GET_GAME_TIMER" : NULL;
+                                                const char *timer = !known ? "_0X582C0998B0981713's handler isn't the code this scripthook knows (another game version, or another program changed it)" : !timer_page ? "no memory near the game code was free for the hook" : to_timer != (s32)to_timer ? "the memory found is too far from _0X582C0998B0981713" : NULL;
                                                 if (timer && timer_page) {
                                                         VirtualFree(timer_page, 0, MEM_RELEASE);
                                                 }
@@ -1003,7 +1003,7 @@ static DWORD WINAPI client_watch(void *unused)
                                                                         Sleep(1);
                                                                 }
                                                         }
-                                                        timer = !writable ? "GET_GAME_TIMER's code couldn't be made writable" : written ? NULL : "a game thread kept running GET_GAME_TIMER's first instructions";
+                                                        timer = !writable ? "_0X582C0998B0981713's code couldn't be made writable" : written ? NULL : "a game thread kept running _0X582C0998B0981713's first instructions";
                                                 }
                                                 if (timer) {
                                                         client_log(LOG_WARN, "Hook failed: %s", timer);

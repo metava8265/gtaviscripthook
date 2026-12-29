@@ -49,8 +49,8 @@ Two natives are held back:
 
 | Native | Who can call it | Why |
 | --- | --- | --- |
-| `PED::_CHANGE_PED_DEFERRED_VALUE` | No resource | The game writes to its buffer after the call |
-| `_INVOKE_SCRIPT_THREAD_METHOD` | Trusted only | It runs a game script function |
+| `_UNNAMED::_0X86791FDDB8F1D6FA` | No resource | The game writes to its buffer after the call |
+| `_UNNAMED::_0X57CD9BE02CC675FC` | Trusted only | It runs a game script function |
 
 Only trust a resource you wrote or read.
 
@@ -305,7 +305,7 @@ See [hooktest](../ext/examples/resources/hooktest/main.c) for natives from C.
 
 ### Async natives
 
-Some natives start a game task that ends frames later, such as `REQUEST_MODEL_ASYNC`.
+Some natives start a game task that ends frames later, such as `_UNNAMED::_0X8D3BF9249A7145EE`.
 
 - Such a native returns a task number, or `0` when the task could not start.
 - The scripthook makes the cancellation token and names the task type itself.
@@ -317,7 +317,7 @@ Some natives start a game task that ends frames later, such as `REQUEST_MODEL_AS
 
 ```cpp
 uint64_t started = engine::nowMs();
-int waited = _UNNAMED::_START_SCRIPT_TIMER(1, 2000, 0, 0);
+int waited = _UNNAMED::_0X61AFCD525911DC6C(1, 2000, 0, 0);
 engine::onTaskEnd(waited, [started](const engine::TaskEnd &end) {
         engine::log("task wait ended with status", end.status, "after", engine::nowMs() - started, "ms");
 });
@@ -329,56 +329,56 @@ In C# they are the properties `Ok`, `Cancelled`, `Boolean`, `Integer`, `Wide` an
 
 | Native | Token | Task type |
 | --- | --- | --- |
-| `AUDIO::_CREATE_ASYNC_PED_INSIDE_VEHICLE` | `any6` | `i7` |
-| `OBJECT::VI_CREATE_OBJECT_ASYNC` | `any8` | `i9` |
-| `PED::CREATE_PED_ASYNC_V4` | `any9` | `i10` |
-| `PED::CREATE_PED` | `any10` | `i11` |
-| `PED::VI_CREATE_PED_ASYNC` | `any11` | `i12` |
-| `PED::_CREATE_PED_POPULATION_SET` | `any9` | `i10` |
-| `PED::_CREATE_PED` | `any9` | `i10` |
-| `PLAYER::_LOAD_SCRIPT_MODULE_ASYNC` | `any0` | `i1` |
-| `PLAYER::_REQUEST_OUTFIT_FOR_BODY_TYPE_FROM_KIT` | `any4` | `i5` |
-| `PLAYER::_REQUEST_OUTFIT_FOR_PED_FROM_KIT` | `any3` | `i4` |
-| `PLAYER::_REQUEST_OUTFIT_FROM_MODEL` | `any2` | `i3` |
-| `PLAYER::_REQUEST_OUTFIT_FROM_PED` | `any2` | `i3` |
-| `PLAYER::_REQUEST_OUTFIT_HASH_FOR_BODY_TYPE` | `any3` | `i4` |
-| `PLAYER::_REQUEST_OUTFIT_NAMED` | `any1` | `i2` |
-| `VEHICLE::SELECT_WORLD_EVENT_ASYNC` | `any1` | `i2` |
-| `VEHICLE::VI_CREATE_VEHICLE_ASYNC` | `any12` | `i13` |
-| `WEAPON::VI_CREATE_WORLD_ITEM_ASYNC` | `any18` | `i19` |
-| `WEAPON::VI_GIVE_ITEM_TO_PED_ASYNC` | `any7` | `i8` |
-| `_UNNAMED::BUILD_DYNAMIC_OUTFIT_ASYNC` | `any5` | `i6` |
-| `_UNNAMED::BUILD_DYNAMIC_OUTFIT_WITH_ITEMS_ASYNC` | `any4` | `i5` |
-| `_UNNAMED::CLONE_PED` | `any5` | `i6` |
-| `_UNNAMED::CREATE_COMPLETED_TRUE_TASK_WITH_RESERVED_ARGS` | `any3` | `i4` |
-| `_UNNAMED::CREATE_CONTEXT_PED_ASYNC` | `p5` | `p6` |
-| `_UNNAMED::CREATE_CONTEXT_VEHICLE_ASYNC` | `p5` | `p6` |
-| `_UNNAMED::CREATE_OBJECT` | `p8` | `p9` |
-| `_UNNAMED::GET_VEHICLE_RATINGS_ASYNC` | `any4` | `i5` |
-| `_UNNAMED::GIVE_LOADOUT_TO_PED` | `any3` | `i4` |
-| `_UNNAMED::QUEUE_KEYED_NETWORK_REQUEST_ASYNC` | `any2` | `i3` |
-| `_UNNAMED::QUEUE_SCOPED_DESCRIPTOR_REQUEST_ASYNC` | `any2` | `i3` |
-| `_UNNAMED::REQUEST_DYNAMIC_OUTFIT_FROM_ITEM_ASYNC` | `any1` | `i2` |
-| `_UNNAMED::REQUEST_KEYED_STREAMING_RESOURCE_ASYNC` | `any1` | `i2` |
-| `_UNNAMED::REQUEST_MODEL_ASYNC` | `any1` | `i2` |
-| `_UNNAMED::WAIT_FOR_SCRIPT_OWNED_OPERATION_ASYNC` | `any1` | `i2` |
-| `_UNNAMED::_ADD_INVENTORY_ITEM_TO_PED` | `any2` | `i3` |
-| `_UNNAMED::_CHANGE_PLAYER_PERSCHAR_ASYNC` | `any4` | `i5` |
-| `_UNNAMED::_CLONE_PED_ASYNC` | `any5` | `i6` |
-| `_UNNAMED::_CREATE_KIT_OBJECT_ASYNC` | `p6` | `p7` |
-| `_UNNAMED::_CREATE_PICKUP_OBJECT_ASYNC` | `any14` | `i15` |
-| `_UNNAMED::_CREATE_VEHICLE_ASYNC` | `p5` | `p6` |
-| `_UNNAMED::_FIND_BEST_RESPAWN_POINT_ASYNC` | `p6` | `p7` |
-| `_UNNAMED::_FORCE_POPULATION_REFRESH_AT_COORDS_TASK` | `any2` | `i3` |
-| `_UNNAMED::_FORCE_POPULATION_REFRESH_TASK` | `any1` | `i2` |
-| `_UNNAMED::_FORCE_SPAWN_PERSCHAR_ASYNC` | `any1` | `i2` |
-| `_UNNAMED::_INVENTORY_LOOKUP_ITEMS_ASYNC` | `any4` | `i5` |
-| `_UNNAMED::_REQUEST_NAMED_PTFX_ASSET_ASYNC` | `any1` | `i2` |
-| `_UNNAMED::_REQUEST_TEXTURE_DICTS_ASYNC` | `any1` | `i2` |
-| `_UNNAMED::_SAVEGAME_AWAIT_PERSCHAR` | `any2` | `i3` |
-| `_UNNAMED::_SAVEGAME_WAIT_FOR_PLAYER_PERSCHAR` | `any1` | `i2` |
-| `_UNNAMED::_START_SCRIPT_TIMER` | `any2` | `i3` |
-| `_UNNAMED::_TEXT_BLOCK_REQUEST_ASYNC` | `any1` | `i2` |
+| `_UNNAMED::_0X0565F19B487129C6` | `p9` | `p10` |
+| `_UNNAMED::_0X0D705C30D6E46F42` | `p2` | `p3` |
+| `_UNNAMED::_0X0DD97259FFBCB442` | `p1` | `p2` |
+| `_UNNAMED::_0X2871A7B6560A108E` | `p9` | `p10` |
+| `_UNNAMED::_0X28C06A9D385C0DAE` | `p5` | `p6` |
+| `_UNNAMED::_0X369B62E9F091CA37` | `p18` | `p19` |
+| `_UNNAMED::_0X38DF8677F06E106C` | `p6` | `p7` |
+| `_UNNAMED::_0X3917CCB414B4228D` | `p4` | `p5` |
+| `_UNNAMED::_0X42687BA33EC86A16` | `p1` | `p2` |
+| `_UNNAMED::_0X5E25DF8A99A4AFA9` | `p14` | `p15` |
+| `_UNNAMED::_0X60C8B2411C930723` | `p2` | `p3` |
+| `_UNNAMED::_0X61AFCD525911DC6C` | `p2` | `p3` |
+| `_UNNAMED::_0X62D7F2A8EC299D67` | `p8` | `p9` |
+| `_UNNAMED::_0X6321D48241F15CF0` | `p2` | `p3` |
+| `_UNNAMED::_0X6616897E9C93C20C` | `p1` | `p2` |
+| `_UNNAMED::_0X6938061DC7C7076C` | `p1` | `p2` |
+| `_UNNAMED::_0X7C6958A17E7DE0FA` | `p1` | `p2` |
+| `_UNNAMED::_0X7CB2C44217AD78A0` | `p1` | `p2` |
+| `_UNNAMED::_0X8028290CFD9E5C58` | `p5` | `p6` |
+| `_UNNAMED::_0X84FAC91ED5FE7B56` | `p11` | `p12` |
+| `_UNNAMED::_0X8D383C0A47FA2ECC` | `p2` | `p3` |
+| `_UNNAMED::_0X8D3BF9249A7145EE` | `p1` | `p2` |
+| `_UNNAMED::_0X9E4F889A82485E21` | `p1` | `p2` |
+| `_UNNAMED::_0X9F27CDC3B3F9CCBF` | `p0` | `p1` |
+| `_UNNAMED::_0XA0A1CFBB9A79C349` | `p4` | `p5` |
+| `_UNNAMED::_0XA490361132B4E30A` | `p4` | `p5` |
+| `_UNNAMED::_0XAAB1DA038E5C18C0` | `p3` | `p4` |
+| `_UNNAMED::_0XAACEC5D9D51B3526` | `p1` | `p2` |
+| `_UNNAMED::_0XAC4EF8F92E5C040C` | `p3` | `p4` |
+| `_UNNAMED::_0XB5D931480F975EE7` | `p8` | `p9` |
+| `_UNNAMED::_0XB776F68AB1521E6B` | `p2` | `p3` |
+| `_UNNAMED::_0XBAE974AEF471004C` | `p5` | `p6` |
+| `_UNNAMED::_0XBD5AB7AE2F0DABE6` | `p1` | `p2` |
+| `_UNNAMED::_0XC1D326E309B1F532` | `p1` | `p2` |
+| `_UNNAMED::_0XC362C39E29C959CE` | `p6` | `p7` |
+| `_UNNAMED::_0XC3A8018F37C83A00` | `p10` | `p11` |
+| `_UNNAMED::_0XC66E5C39D8F38065` | `p6` | `p7` |
+| `_UNNAMED::_0XCAC8B3FE410DB19E` | `p3` | `p4` |
+| `_UNNAMED::_0XCB938A84ADA7AA53` | `p2` | `p3` |
+| `_UNNAMED::_0XCF902F3C2A90438D` | `p9` | `p10` |
+| `_UNNAMED::_0XD4FDD90280068F62` | `p4` | `p5` |
+| `_UNNAMED::_0XD726B338CE1546BF` | `p5` | `p6` |
+| `_UNNAMED::_0XDA34BB10F77B476C` | `p1` | `p2` |
+| `_UNNAMED::_0XDD0A6164C4CC9BD9` | `p3` | `p4` |
+| `_UNNAMED::_0XDE519674CF96B70D` | `p5` | `p6` |
+| `_UNNAMED::_0XE964952958DEF7B3` | `p12` | `p13` |
+| `_UNNAMED::_0XEEE1A7927BDBDDFD` | `p4` | `p5` |
+| `_UNNAMED::_0XF5232E6708E87849` | `p2` | `p3` |
+| `_UNNAMED::_0XF6B90B9A3B4F8493` | `p7` | `p8` |
+| `_UNNAMED::_0XF6BF758C39719D5A` | `p5` | `p6` |
 
 ### Storage
 

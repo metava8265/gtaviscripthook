@@ -4,7 +4,7 @@ Resource
 {
         engine::log("cpptest started as", engine::getCurrentResourceName());
         engine::log("version", engine::getResourceMetadata("", "version").value_or("none"), "author", engine::getResourceMetadata("", "author").value_or("none"), "bloodtest version", engine::getResourceMetadata("bloodtest", "version").value_or("none"), "missing", engine::getResourceMetadata("", "missing").value_or("none"));
-        engine::log("joaat adder", engine::joaat("adder"), "GET_HASH_KEY adder", (uint32_t)MISC::GET_HASH_KEY("adder"));
+        engine::log("joaat adder", engine::joaat("adder"), "_0X36D40BF6D8EA1B16 adder", (uint32_t)_UNNAMED::_0X36D40BF6D8EA1B16("adder"));
         Vector3 at{ 1.0f, 2.0f, 3.0f };
         Quaternion turned = Quaternion::fromEuler({ 0.1f, 0.2f, 0.3f });
         engine::log("math len", at.length(), "heading", at.heading(), "euler", turned.toEuler(), "world", engine::math::toWorld(at, Quaternion::fromHeading(1.5707963f), Vector3::forward()), "wrap", engine::math::wrapAngle(7.0f), "slerp", turned.slerp(Quaternion{}, 0.5f).w, "look", Quaternion::lookAt(Vector3::right()).z);
@@ -17,18 +17,18 @@ Resource
                 engine::log("cpptest stopped");
         });
         uint64_t started = engine::nowMs();
-        int waited = _UNNAMED::_START_SCRIPT_TIMER(1, 2000, 0, 0);
+        int waited = _UNNAMED::_0X61AFCD525911DC6C(1, 2000, 0, 0);
         engine::onTaskEnd(waited, [started](const engine::TaskEnd &end) {
                 engine::log("task wait ended with status", end.status, "after", engine::nowMs() - started, "ms");
         });
-        int held = _UNNAMED::_START_SCRIPT_TIMER(1, 60000, 0, 0);
+        int held = _UNNAMED::_0X61AFCD525911DC6C(1, 60000, 0, 0);
         engine::onTaskEnd(held, [](const engine::TaskEnd &end) {
                 engine::log("task cancel ended with status", end.status);
         });
         engine::setTimeout(1000, [held] {
                 engine::log("task cancel asked", engine::cancelTask(held));
         });
-        int clone = _UNNAMED::_CLONE_PED_ASYNC(PLAYER::PLAYER_PED_ID(), 0, 1, 0, 1, 0, 0);
+        int clone = _UNNAMED::_0X8028290CFD9E5C58(PLAYER::PLAYER_PED_ID(), 0, 1, 0, 1, 0, 0);
         engine::onTaskEnd(clone, [](const engine::TaskEnd &end) {
                 engine::log("task clone ended with status", end.status, "bytes", end.data.size(), "ped", end.entity(), "exists", ENTITY::DOES_ENTITY_EXIST(end.entity()));
                 Entity ped = end.entity();
