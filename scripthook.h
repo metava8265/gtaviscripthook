@@ -44,6 +44,11 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("script_unhook"))) int32_t __engine_script_unhook(int32_t hook);
         __attribute__((import_module("engine"), import_name("hook_args"))) int32_t __engine_hook_args(void *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("hook_return"))) void __engine_hook_return(const void *results, uint32_t size);
+        __attribute__((import_module("engine"), import_name("game_image"))) int32_t __engine_game_image(void *out, uint32_t room);
+        __attribute__((import_module("engine"), import_name("memory_read"))) int32_t __engine_memory_read(uint64_t address, void *out, uint32_t size);
+        __attribute__((import_module("engine"), import_name("memory_write"))) int32_t __engine_memory_write(uint64_t address, const void *data, uint32_t size);
+        __attribute__((import_module("engine"), import_name("memory_find"))) uint64_t __engine_memory_find(const char *pattern, uint32_t length, uint32_t index, uint64_t from, uint64_t size);
+        __attribute__((import_module("engine"), import_name("function_call"))) int32_t __engine_function_call(uint64_t address, const void *args, uint32_t count, uint32_t xmmMask, void *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("task_status"))) int32_t __engine_task_status(int32_t task);
         __attribute__((import_module("engine"), import_name("task_result"))) int32_t __engine_task_result(int32_t task, uint8_t *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("task_cancel"))) int32_t __engine_task_cancel(int32_t task);
@@ -989,6 +994,36 @@ namespace engine {
                 std::vector<uint64_t> results;
         };
 
+        struct GameImage {
+                uint64_t base = 0;
+                uint64_t size = 0;
+        };
+
+        struct FunctionResult {
+                int32_t status = 0;
+                uint64_t value = 0;
+                uint64_t xmm = 0;
+
+                bool ok() const
+                {
+                        return status == 1;
+                }
+
+                double asDouble() const
+                {
+                        double out;
+                        memcpy(&out, &xmm, 8);
+                        return out;
+                }
+
+                float asFloat() const
+                {
+                        float out;
+                        memcpy(&out, &xmm, 4);
+                        return out;
+                }
+        };
+
         struct TaskEnd {
                 int32_t status = -1;
                 std::vector<uint8_t> data;
@@ -1712,6 +1747,87 @@ namespace engine {
                         guarded("A script hook", [&] { run(call); });
                         __engine_hook_return(call.results.data(), (uint32_t)(call.results.size() * 8));
                 }
+        }
+
+        inline GameImage gameImage()
+        {
+                GameImage image;
+                __engine_game_image(&image, sizeof image);
+                return image;
+        }
+
+        inline std::vector<uint8_t> readBytes(uint64_t address, uint32_t size)
+        {
+                std::vector<uint8_t> bytes(size);
+                if (__engine_memory_read(address, bytes.data(), size) != (int32_t)size) {
+                        bytes.clear();
+                }
+                return bytes;
+        }
+
+        template<typename T>
+        std::optional<T> readMemory(uint64_t address)
+        {
+                static_assert(std::is_trivially_copyable_v<T>, "game memory is read as plain data");
+                T value;
+                if (__engine_memory_read(address, &value, sizeof(T)) != (int32_t)sizeof(T)) {
+                        return std::nullopt;
+                }
+                return value;
+        }
+
+        inline bool writeBytes(uint64_t address, const std::vector<uint8_t> &bytes)
+        {
+                return __engine_memory_write(address, bytes.data(), (uint32_t)bytes.size()) == (int32_t)bytes.size();
+        }
+
+        template<typename T>
+        bool writeMemory(uint64_t address, const T &value)
+        {
+                static_assert(std::is_trivially_copyable_v<T>, "game memory is written as plain data");
+                return __engine_memory_write(address, &value, sizeof(T)) == (int32_t)sizeof(T);
+        }
+
+        inline uint64_t findPattern(std::string_view pattern, uint32_t index = 0, uint64_t from = 0, uint64_t size = 0)
+        {
+                return __engine_memory_find(pattern.data(), (uint32_t)pattern.size(), index, from, size);
+        }
+
+        inline uint64_t resolveRelative(uint64_t address, uint32_t offset, uint32_t length)
+        {
+                std::optional<int32_t> relative = readMemory<int32_t>(address + offset);
+                return relative ? address + length + (int64_t)*relative : 0;
+        }
+
+        template<typename... A>
+        FunctionResult callFunction(uint64_t address, A... args)
+        {
+                static_assert(sizeof...(A) <= 16, "a game function is called with at most 16 arguments");
+                uint64_t cells[sizeof...(A) + 1] = {};
+                uint32_t mask = 0;
+                uint32_t index = 0;
+                auto pack = [&](auto value) {
+                        using V = decltype(value);
+                        uint64_t cell = 0;
+                        if constexpr (std::is_same_v<V, float>) {
+                                memcpy(&cell, &value, 4);
+                                mask |= index < 4 ? 1u << index : 0;
+                        } else if constexpr (std::is_same_v<V, double>) {
+                                memcpy(&cell, &value, 8);
+                                mask |= index < 4 ? 1u << index : 0;
+                        } else {
+                                static_assert(std::is_integral_v<V> || std::is_enum_v<V>, "a game function takes numbers, floats and game addresses as uint64_t");
+                                cell = (uint64_t)(int64_t)value;
+                        }
+                        cells[index++] = cell;
+                };
+                (pack(args), ...);
+                FunctionResult result;
+                uint64_t out[2] = { 0, 0 };
+                result.status = __engine_function_call(address, cells, index, mask, out, sizeof out);
+                result.value = out[0];
+                result.xmm = out[1];
+                return result;
         }
 
         inline bool isKeyDown(int vk)

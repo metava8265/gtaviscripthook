@@ -27,6 +27,7 @@ project "gtaviscripthook"
         files {
                 "*.c",
                 "*.cpp",
+                "*.S",
         }
         component.link()
         warnings "Extra"

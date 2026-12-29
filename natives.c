@@ -2605,6 +2605,13 @@ void natives_script_hooks_drop(Resource *owner)
         }
 }
 
+bool natives_game(u64 *base, u64 *size)
+{
+        *base = natives_base;
+        *size = natives_image_size;
+        return natives_base && natives_image_size;
+}
+
 void natives_console_frame(void)
 {
         natives_tick_thread = GetCurrentThreadId();

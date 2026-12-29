@@ -123,6 +123,11 @@ bool module_hook(Resource *resource, u32 id, const u64 *args, u32 argc, u64 *res
 s32 natives_script_hook_add(Resource *owner, u32 hash, u32 offset, u32 gives, const char **why);
 bool natives_script_hook_remove(Resource *owner, s32 id);
 void natives_script_hooks_drop(Resource *owner);
+bool natives_game(u64 *base, u64 *size);
+u32 memory_read(u64 address, void *out, u32 size);
+u32 memory_write(u64 address, const void *data, u32 size);
+u64 memory_find(const char *text, u32 length, u32 index, u64 from, u64 size, const char **why);
+s32 memory_call(u64 address, const u64 *args, u32 count, u32 xmm_mask, u64 *rax, u64 *xmm0);
 void module_events_next_frame(void);
 bool storage_get(const Resource *resource, const char *key, u32 key_size, const char **value, u32 *value_size);
 s32 storage_set(const Resource *resource, const char *key, u32 key_size, const char *value, u32 value_size);

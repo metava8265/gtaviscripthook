@@ -336,6 +336,20 @@ public sealed class ScriptHookCall {
         public ulong[] Results = Array.Empty<ulong>();
 }
 
+public sealed class GameImage {
+        public ulong Base;
+        public ulong Size;
+}
+
+public sealed class FunctionResult {
+        public int Status;
+        public ulong Value;
+        public ulong Xmm;
+        public bool Ok => Status == 1;
+        public double AsDouble => BitConverter.Int64BitsToDouble((long)Xmm);
+        public float AsFloat => BitConverter.Int32BitsToSingle((int)(uint)Xmm);
+}
+
 public sealed class TaskEnd {
         public int Status = -1;
         public byte[] Data = Array.Empty<byte>();
@@ -482,6 +496,26 @@ internal static unsafe class EngineHost {
         [DllImport("engine", EntryPoint = "hook_return")]
         [WasmImportLinkage]
         public static extern void HookReturn(ulong* results, uint size);
+
+        [DllImport("engine", EntryPoint = "game_image")]
+        [WasmImportLinkage]
+        public static extern int GameImage(ulong* image, uint room);
+
+        [DllImport("engine", EntryPoint = "memory_read")]
+        [WasmImportLinkage]
+        public static extern int MemoryRead(ulong address, void* data, uint size);
+
+        [DllImport("engine", EntryPoint = "memory_write")]
+        [WasmImportLinkage]
+        public static extern int MemoryWrite(ulong address, void* data, uint size);
+
+        [DllImport("engine", EntryPoint = "memory_find")]
+        [WasmImportLinkage]
+        public static extern ulong MemoryFind(byte* pattern, uint length, uint index, ulong from, ulong size);
+
+        [DllImport("engine", EntryPoint = "function_call")]
+        [WasmImportLinkage]
+        public static extern int FunctionCall(ulong address, ulong* args, uint count, uint xmmMask, ulong* result, uint room);
 
         [DllImport("engine", EntryPoint = "task_status")]
         [WasmImportLinkage]
@@ -1453,6 +1487,86 @@ public static unsafe class Engine {
                         }
                 }
                 return call;
+        }
+
+        public static GameImage GameImage()
+        {
+                ulong* image = stackalloc ulong[2];
+                EngineHost.GameImage(image, 16);
+                return new GameImage { Base = image[0], Size = image[1] };
+        }
+
+        public static byte[] ReadBytes(ulong address, int size)
+        {
+                byte[] bytes = new byte[size];
+                fixed (byte* at = bytes) {
+                        return EngineHost.MemoryRead(address, at, (uint)size) == size ? bytes : Array.Empty<byte>();
+                }
+        }
+
+        public static T? ReadMemory<T>(ulong address) where T : unmanaged
+        {
+                T value;
+                return EngineHost.MemoryRead(address, &value, (uint)sizeof(T)) == sizeof(T) ? value : null;
+        }
+
+        public static bool WriteBytes(ulong address, byte[] bytes)
+        {
+                fixed (byte* at = bytes) {
+                        return EngineHost.MemoryWrite(address, at, (uint)bytes.Length) == bytes.Length;
+                }
+        }
+
+        public static bool WriteMemory<T>(ulong address, T value) where T : unmanaged
+        {
+                return EngineHost.MemoryWrite(address, &value, (uint)sizeof(T)) == sizeof(T);
+        }
+
+        public static ulong FindPattern(string pattern, uint index = 0, ulong from = 0, ulong size = 0)
+        {
+                byte[] text = System.Text.Encoding.ASCII.GetBytes(pattern);
+                fixed (byte* at = text) {
+                        return EngineHost.MemoryFind(at, (uint)text.Length, index, from, size);
+                }
+        }
+
+        public static ulong ResolveRelative(ulong address, uint offset, uint length)
+        {
+                int? relative = ReadMemory<int>(address + offset);
+                return relative.HasValue ? (ulong)((long)address + length + relative.Value) : 0;
+        }
+
+        public static FunctionResult CallFunction(ulong address, params object[] args)
+        {
+                if (args.Length > 16) {
+                        throw new ArgumentException("a game function is called with at most 16 arguments");
+                }
+                ulong* cells = stackalloc ulong[17];
+                uint mask = 0;
+                for (int i = 0; i < args.Length; i++) {
+                        switch (args[i]) {
+                        case float f:
+                                cells[i] = (uint)BitConverter.SingleToInt32Bits(f);
+                                mask |= i < 4 ? 1u << i : 0;
+                                break;
+                        case double d:
+                                cells[i] = (ulong)BitConverter.DoubleToInt64Bits(d);
+                                mask |= i < 4 ? 1u << i : 0;
+                                break;
+                        case bool b:
+                                cells[i] = b ? 1ul : 0ul;
+                                break;
+                        case ulong u:
+                                cells[i] = u;
+                                break;
+                        default:
+                                cells[i] = (ulong)Convert.ToInt64(args[i]);
+                                break;
+                        }
+                }
+                ulong* result = stackalloc ulong[2];
+                int status = EngineHost.FunctionCall(address, cells, (uint)args.Length, mask, result, 16);
+                return new FunctionResult { Status = status, Value = result[0], Xmm = result[1] };
         }
 
         public static int HookScriptFunction(string script, uint offset, int results, Action<ScriptHookCall> handler)

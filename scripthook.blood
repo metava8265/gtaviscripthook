@@ -30,6 +30,11 @@ pub extern service Host {
         fn script_unhook(hook: i32) -> i32 = "script_unhook";
         fn hook_args(mut out: [u8]) -> i32 = "hook_args";
         fn hook_return(results: [u8]) -> () = "hook_return";
+        fn game_image(mut out: [u8]) -> i32 = "game_image";
+        fn memory_read(address: u64, mut out: [u8]) -> i32 = "memory_read";
+        fn memory_write(address: u64, data: [u8]) -> i32 = "memory_write";
+        fn memory_find(pattern: [u8], index: u32, from: u64, size: u64) -> u64 = "memory_find";
+        fn function_call(address: u64, args: [u64], xmm_mask: u32, mut out: [u8]) -> i32 = "function_call";
         fn task_status(task: i32) -> i32 = "task_status";
         fn task_result(task: i32, mut out: [u8]) -> i32 = "task_result";
         fn task_cancel(task: i32) -> i32 = "task_cancel";
@@ -456,6 +461,10 @@ pub struct Answer { pub ok: bool, pub value: Value, pub code: str, pub message: 
 
 pub struct ScriptCall { pub status: i32, pub results: Vec<u64> }
 
+pub struct GameImage { pub base: u64, pub size: u64 }
+
+pub struct FunctionResult { pub status: i32, pub value: u64, pub xmm: u64 }
+
 pub struct Listener { id: u64, name: str, once: bool }
 
 pub struct Timer { id: u64, at: u64, every: u64 }
@@ -706,6 +715,93 @@ pub fn call_script_function(script: str, offset: u32, args: [u64], result_count:
         }
         bytes_cells(taken, mut results)
         ScriptCall { status, results }
+}
+
+pub fn game_image() -> GameImage needs { Host } {
+        let out = cells_bytes(Vec.new<u64>(), 2)
+        Host.game_image(mut out)
+        let cells = Vec.new<u64>()
+        cells.push(0)
+        cells.push(0)
+        bytes_cells(out, mut cells)
+        GameImage { base: cells[0], size: cells[1] }
+}
+
+pub fn read_memory(address: u64, size: u64) -> Option<Vec<u8>> needs { Host } {
+        let out = Vec.new<u8>()
+        for _ in 0..size {
+                out.push(0)
+        }
+        if Host.memory_read(address, mut out).to_u64() != size {
+                return .None
+        }
+        .Some(out)
+}
+
+pub fn read_u64(address: u64) -> Option<u64> needs { Host } {
+        let .Some(bytes) = read_memory(address, 8) else { return .None }
+        let cells = Vec.new<u64>()
+        cells.push(0)
+        bytes_cells(bytes, mut cells)
+        .Some(cells[0])
+}
+
+pub fn read_u32(address: u64) -> Option<u32> needs { Host } {
+        let .Some(bytes) = read_memory(address, 4) else { return .None }
+        .Some((bytes[0].to_u64() | (bytes[1].to_u64() << 8) | (bytes[2].to_u64() << 16) | (bytes[3].to_u64() << 24)).to_u32())
+}
+
+pub fn read_f32(address: u64) -> Option<f32> needs { Host } {
+        match read_u32(address) {
+                .Some(word) => .Some(std.f32.from_bits(word)),
+                .None => .None,
+        }
+}
+
+pub fn write_memory(address: u64, data: [u8]) -> bool needs { Host } {
+        Host.memory_write(address, data).to_u64() == data.len()
+}
+
+pub fn write_u64(address: u64, value: u64) -> bool needs { Host } {
+        let cells = Vec.new<u64>()
+        cells.push(value)
+        write_memory(address, cells_bytes(cells, 1))
+}
+
+pub fn write_u32(address: u64, value: u32) -> bool needs { Host } {
+        let data = Vec.new<u8>()
+        for k in 0..4 {
+                data.push(((value.to_u64() >> (8 * k)) & 255).to_u8())
+        }
+        write_memory(address, data)
+}
+
+pub fn write_f32(address: u64, value: f32) -> bool needs { Host } {
+        write_u32(address, value.to_bits())
+}
+
+pub fn find_pattern(pattern: str, index: u32) -> u64 needs { Host } {
+        Host.memory_find(std.bytes.of_str(pattern), index, 0, 0)
+}
+
+pub fn find_pattern_in(pattern: str, index: u32, from: u64, size: u64) -> u64 needs { Host } {
+        Host.memory_find(std.bytes.of_str(pattern), index, from, size)
+}
+
+pub fn resolve_relative(address: u64, offset: u64, length: u64) -> u64 needs { Host } {
+        let .Some(word) = read_u32(address + offset) else { return 0 }
+        let relative = word.to_i32().to_i64()
+        (address.to_i64() + length.to_i64() + relative).to_u64()
+}
+
+pub fn call_function(address: u64, args: [u64], xmm_mask: u32) -> FunctionResult needs { Host } {
+        let out = cells_bytes(Vec.new<u64>(), 2)
+        let status = Host.function_call(address, args, xmm_mask, mut out)
+        let cells = Vec.new<u64>()
+        cells.push(0)
+        cells.push(0)
+        bytes_cells(out, mut cells)
+        FunctionResult { status, value: cells[0], xmm: cells[1] }
 }
 
 pub fn hook_script_function(script: str, offset: u32, result_count: u32) -> i32 needs { Host } {

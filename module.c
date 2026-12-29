@@ -717,6 +717,123 @@ static wasm_trap_t *module_hook_return(void *env, wasmtime_caller_t *caller, was
         return NULL;
 }
 
+static wasm_trap_t *module_trusted(Resource *resource, const char *what)
+{
+        static char text[256];
+        snprintf(text, sizeof text, "%s, which only resources with trusted = true in resource.ini may do", what);
+        return resource->trusted ? NULL : module_trap(text);
+}
+
+static wasm_trap_t *module_game_image(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        wasm_trap_t *refused = module_trusted(env, "the game's image was asked for");
+        if (refused) {
+                return refused;
+        }
+        u32 at = (u32)args[0].i32;
+        u32 room = (u32)args[1].i32;
+        size_t size = 0;
+        u8 *memory = module_memory(env, caller, &size);
+        u64 image[2] = { 0, 0 };
+        if (!memory || room < sizeof image || (u64)at + sizeof image > size) {
+                return module_trap("game_image was given a buffer outside the module's memory");
+        }
+        bool found = natives_game(&image[0], &image[1]);
+        memcpy(memory + at, image, sizeof image);
+        args[0].i32 = found ? 1 : 0;
+        return NULL;
+}
+
+static wasm_trap_t *module_memory_read(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        wasm_trap_t *refused = module_trusted(env, "game memory was read");
+        if (refused) {
+                return refused;
+        }
+        u32 at = (u32)args[1].i32;
+        u32 room = (u32)args[2].i32;
+        size_t size = 0;
+        u8 *memory = module_memory(env, caller, &size);
+        if (!memory || (u64)at + room > size || room > 1u << 20) {
+                return module_trap("memory_read was given a buffer outside the module's memory, or more than 1 MB");
+        }
+        args[0].i32 = (s32)memory_read((u64)args[0].i64, memory + at, room);
+        return NULL;
+}
+
+static wasm_trap_t *module_memory_write(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        wasm_trap_t *refused = module_trusted(env, "game memory was written");
+        if (refused) {
+                return refused;
+        }
+        u32 at = (u32)args[1].i32;
+        u32 given = (u32)args[2].i32;
+        size_t size = 0;
+        u8 *memory = module_memory(env, caller, &size);
+        if (!memory || (u64)at + given > size || given > 1u << 20) {
+                return module_trap("memory_write was given data outside the module's memory, or more than 1 MB");
+        }
+        args[0].i32 = (s32)memory_write((u64)args[0].i64, memory + at, given);
+        return NULL;
+}
+
+static wasm_trap_t *module_memory_find(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        Resource *resource = env;
+        wasm_trap_t *refused = module_trusted(resource, "game memory was searched");
+        if (refused) {
+                return refused;
+        }
+        u32 length = (u32)args[1].i32;
+        const char *pattern = module_text_at(resource, caller, (u32)args[0].i32, length);
+        if (!pattern || length > 4096) {
+                return module_trap("memory_find was given a pattern outside the module's memory, or longer than 4096 characters");
+        }
+        const char *why = NULL;
+        u64 found = memory_find(pattern, length, (u32)args[2].i32, (u64)args[3].i64, (u64)args[4].i64, &why);
+        wasmtime_context_set_epoch_deadline(wasmtime_caller_context(caller), 50);
+        if (!found) {
+                client_log(LOG_INFO, "%s: the pattern %.*s wasn't found: %s", resource->folder, (int)(length < 200 ? length : 200), pattern, why);
+        }
+        args[0].i64 = (s64)found;
+        return NULL;
+}
+
+static wasm_trap_t *module_function_call(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        Resource *resource = env;
+        wasm_trap_t *refused = module_trusted(resource, "a game function was called");
+        if (refused) {
+                return refused;
+        }
+        u32 at = (u32)args[1].i32;
+        u32 cells = (u32)args[2].i32;
+        u32 out = (u32)args[4].i32;
+        u32 room = (u32)args[5].i32;
+        size_t size = 0;
+        u8 *memory = module_memory(resource, caller, &size);
+        if (!memory || cells > 16 || room < 16 || (u64)at + (u64)cells * 8 > size || (u64)out + 16 > size) {
+                return module_trap("function_call was given its arguments or results outside the module's memory, or more than 16 arguments");
+        }
+        u64 given[16];
+        memcpy(given, memory + at, (size_t)cells * 8);
+        u64 returned[2] = { 0, 0 };
+        s32 status = memory_call((u64)args[0].i64, given, cells, (u32)args[3].i32, &returned[0], &returned[1]);
+        wasmtime_context_set_epoch_deadline(wasmtime_caller_context(caller), 50);
+        if (status == -3) {
+                client_log(LOG_WARN, "%s: the game function at 0x%llX faulted", resource->folder, (unsigned long long)args[0].i64);
+        }
+        memcpy(memory + out, returned, sizeof returned);
+        args[0].i32 = status;
+        return NULL;
+}
+
 static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
 {
         (void)count;
@@ -952,6 +1069,11 @@ bool module_load(Resource *resource)
                 { "script_unhook", module_script_unhook, 1, { WASM_I32 }, 1, WASM_I32 },
                 { "hook_args", module_hook_args, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "hook_return", module_hook_return, 2, { WASM_I32, WASM_I32 }, 0, WASM_I32 },
+                { "game_image", module_game_image, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "memory_read", module_memory_read, 3, { WASM_I64, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "memory_write", module_memory_write, 3, { WASM_I64, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "memory_find", module_memory_find, 5, { WASM_I32, WASM_I32, WASM_I32, WASM_I64, WASM_I64 }, 1, WASM_I64 },
+                { "function_call", module_function_call, 6, { WASM_I64, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "emit", module_emit, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "next_event", module_next_event, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "export_call", module_export_call, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },

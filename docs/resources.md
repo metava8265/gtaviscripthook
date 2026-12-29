@@ -617,6 +617,43 @@ A hook that can not run in 5 ms gives the last answer it gave.
 
 The example in `ext/examples/resources/hookstest` hooks `shared` `0x4620C1`.
 
+### Game memory
+
+Trusted resources can read and write game memory and call game functions.
+
+```cpp
+engine::GameImage image = engine::gameImage();
+uint64_t at = engine::findPattern("44 8B 0A 4C 8B 81 E8 ?? ?? ?? ??");
+std::optional<uint32_t> value = engine::readMemory<uint32_t>(image.base + 0x9DF7860);
+engine::FunctionResult power = engine::callFunction(image.base + 0x5F407A0, 2.0, 10.0);
+```
+
+| Function | What it does |
+|---|---|
+| `gameImage()` | The game base address and image size |
+| `readMemory<T>(address)` | Reads, nothing when unreadable |
+| `readBytes(address, size)` | The same for bytes |
+| `writeMemory<T>(address, value)` | Writes, also into code |
+| `writeBytes(address, bytes)` | The same for bytes |
+| `findPattern(pattern, index, from, size)` | The nth match, `?` for any byte, 0 for none |
+| `resolveRelative(address, offset, length)` | Where a relative `call`, `jmp` or `lea` points |
+| `callFunction(address, args...)` | Calls a game function and gives its status, `value` and `xmm` |
+
+- `findPattern` searches the game image when `from` and `size` are 0.
+- `callFunction` takes up to 16 numbers, floats and game addresses as `uint64_t`.
+- Floats and doubles in the first 4 arguments go in xmm registers, the rest on the stack.
+- `asFloat()` and `asDouble()` read a float result.
+- A status of 1 means it returned, 0 that it was not called, -3 that it faulted.
+- A fault in a game function can pass through the engine crash fixes first.
+- Reads and writes take up to 1 MB at a time.
+- C#: `Engine.ReadMemory<T>`, `WriteMemory<T>`, `FindPattern`, `ResolveRelative`.
+- C#: `Engine.CallFunction(address, args)`.
+- Blood: `read_memory`, `read_u64`, `read_u32`, `read_f32` and their `write_` versions.
+- Blood: `find_pattern`, `find_pattern_in`, `resolve_relative`, `call_function(address, args, xmm_mask)`.
+- An untrusted resource that uses any of them stops.
+
+The example in `ext/examples/resources/memorytest` checks each one against known places in the game.
+
 ### Load order
 
 `resources/resources.ini`:
