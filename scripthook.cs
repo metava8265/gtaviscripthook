@@ -330,6 +330,12 @@ public sealed class ScriptCall {
         public bool Ok => Status == 1;
 }
 
+public sealed class ScriptHookCall {
+        public int Hook = -1;
+        public ulong[] Args = Array.Empty<ulong>();
+        public ulong[] Results = Array.Empty<ulong>();
+}
+
 public sealed class TaskEnd {
         public int Status = -1;
         public byte[] Data = Array.Empty<byte>();
@@ -460,6 +466,22 @@ internal static unsafe class EngineHost {
         [DllImport("engine", EntryPoint = "script_call")]
         [WasmImportLinkage]
         public static extern int ScriptCall(uint hash, uint offset, ulong* args, uint argsSize, ulong* results, uint resultsSize);
+
+        [DllImport("engine", EntryPoint = "script_hook")]
+        [WasmImportLinkage]
+        public static extern int ScriptHook(uint hash, uint offset, uint results);
+
+        [DllImport("engine", EntryPoint = "script_unhook")]
+        [WasmImportLinkage]
+        public static extern int ScriptUnhook(int hook);
+
+        [DllImport("engine", EntryPoint = "hook_args")]
+        [WasmImportLinkage]
+        public static extern int HookArgs(ulong* args, uint room);
+
+        [DllImport("engine", EntryPoint = "hook_return")]
+        [WasmImportLinkage]
+        public static extern void HookReturn(ulong* results, uint size);
 
         [DllImport("engine", EntryPoint = "task_status")]
         [WasmImportLinkage]
@@ -661,6 +683,7 @@ public static unsafe class Engine {
         private static readonly SortedDictionary<ulong, Listener> listeners = new();
         private static readonly Dictionary<string, Func<object[], object>> exports = new();
         private static readonly SortedDictionary<int, Action<TaskEnd>> tasks = new();
+        private static readonly SortedDictionary<int, (int Results, Action<ScriptHookCall> Run)> hooks = new();
         private static string invoking = "";
 
         private static void Write(int level, string text)
@@ -1430,6 +1453,42 @@ public static unsafe class Engine {
                         }
                 }
                 return call;
+        }
+
+        public static int HookScriptFunction(string script, uint offset, int results, Action<ScriptHookCall> handler)
+        {
+                int hook = EngineHost.ScriptHook(Joaat(script), offset, (uint)results);
+                if (hook >= 0) {
+                        hooks[hook] = (results, handler);
+                }
+                return hook;
+        }
+
+        public static bool UnhookScriptFunction(int hook)
+        {
+                hooks.Remove(hook);
+                return EngineHost.ScriptUnhook(hook) != 0;
+        }
+
+        [UnmanagedCallersOnly(EntryPoint = "__engine_hook")]
+        private static void EngineHook(int hook)
+        {
+                if (!hooks.TryGetValue(hook, out (int Results, Action<ScriptHookCall> Run) entry)) {
+                        return;
+                }
+                ScriptHookCall call = new ScriptHookCall { Hook = hook, Args = new ulong[256], Results = new ulong[entry.Results] };
+                int bytes;
+                fixed (ulong* at = call.Args) {
+                        bytes = EngineHost.HookArgs(at, (uint)(call.Args.Length * 8));
+                }
+                ulong[] args = call.Args;
+                Array.Resize(ref args, bytes > 0 ? bytes / 8 : 0);
+                call.Args = args;
+                Guarded("A script hook", () => entry.Run(call));
+                ulong[] results = call.Results.Length == entry.Results ? call.Results : new ulong[entry.Results];
+                fixed (ulong* given = results) {
+                        EngineHost.HookReturn(given, (uint)(results.Length * 8));
+                }
         }
 
         public static Func<bool> On(string name, Action handler) => Listen(name, false, args => handler());

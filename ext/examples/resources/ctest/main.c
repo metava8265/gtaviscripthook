@@ -31,14 +31,14 @@ static void report(void)
 
 __attribute__((export_name("__engine_start"))) void engine_start(void)
 {
-        const char *text = "hooktest started";
+        const char *text = "ctest started";
         engine_log(0, text, (uint32_t)strlen(text));
         report();
 }
 
 __attribute__((export_name("__engine_stop"))) void engine_stop(void)
 {
-        const char *text = "hooktest stopped";
+        const char *text = "ctest stopped";
         engine_log(0, text, (uint32_t)strlen(text));
 }
 

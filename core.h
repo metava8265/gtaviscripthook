@@ -30,6 +30,7 @@ typedef struct Resource {
         wasmtime_func_t tick;
         wasmtime_func_t exported;
         wasmtime_func_t stop;
+        wasmtime_func_t hooked;
         s64 kept[2];
         char *answer;
         u32 answer_size;
@@ -45,6 +46,7 @@ typedef struct Resource {
         u64 seen;
         bool exports;
         bool stops;
+        bool hooks;
         bool ready;
         bool loaded;
         bool started;
@@ -117,6 +119,10 @@ bool module_load(Resource *resource);
 void module_start(Resource *resource);
 void module_tick(Resource *resource, s64 now);
 void module_free(Resource *resource);
+bool module_hook(Resource *resource, u32 id, const u64 *args, u32 argc, u64 *results, u32 gives);
+s32 natives_script_hook_add(Resource *owner, u32 hash, u32 offset, u32 gives, const char **why);
+bool natives_script_hook_remove(Resource *owner, s32 id);
+void natives_script_hooks_drop(Resource *owner);
 void module_events_next_frame(void);
 bool storage_get(const Resource *resource, const char *key, u32 key_size, const char **value, u32 *value_size);
 s32 storage_set(const Resource *resource, const char *key, u32 key_size, const char *value, u32 value_size);

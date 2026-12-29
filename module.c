@@ -620,6 +620,103 @@ static wasm_trap_t *module_script_call(void *env, wasmtime_caller_t *caller, was
         return NULL;
 }
 
+typedef struct ModuleHookCall {
+        Resource *resource;
+        const u64 *args;
+        u32 argc;
+        u64 *results;
+        u32 gives;
+} ModuleHookCall;
+
+static ModuleHookCall module_hook_calls[8];
+static u32 module_hook_depth;
+
+bool module_hook(Resource *resource, u32 id, const u64 *args, u32 argc, u64 *results, u32 gives)
+{
+        if (!resource->loaded || resource->faulted || !resource->hooks || module_hook_depth == sizeof module_hook_calls / sizeof *module_hook_calls) {
+                return false;
+        }
+        memset(results, 0, (size_t)gives * 8);
+        module_hook_calls[module_hook_depth++] = (ModuleHookCall){ resource, args, argc, results, gives };
+        u32 texts = module_text_count;
+        u32 refs = module_ref_count;
+        wasmtime_val_t value;
+        value.kind = WASMTIME_I32;
+        value.of.i32 = (s32)id;
+        bool ran = module_call(resource, &resource->hooked, &value, 1, "a script hook");
+        module_text_count = texts;
+        module_ref_count = refs;
+        module_hook_depth--;
+        return ran;
+}
+
+static ModuleHookCall *module_hook_current(void *env)
+{
+        ModuleHookCall *call = module_hook_depth ? &module_hook_calls[module_hook_depth - 1] : NULL;
+        return call && call->resource == env ? call : NULL;
+}
+
+static wasm_trap_t *module_script_hook(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)caller;
+        (void)count;
+        Resource *resource = env;
+        if (!resource->trusted) {
+                return module_trap("a game script function was hooked, which only resources with trusted = true in resource.ini may do");
+        }
+        if (!resource->hooks) {
+                return module_trap("a game script function was hooked by a resource that has no __engine_hook export");
+        }
+        const char *why = NULL;
+        s32 id = natives_script_hook_add(resource, (u32)args[0].i32, (u32)args[1].i32, (u32)args[2].i32, &why);
+        if (id < 0) {
+                client_log(LOG_WARN, "%s couldn't hook program 0x%08X function 0x%X: %s", resource->folder, (u32)args[0].i32, (u32)args[1].i32, why);
+        }
+        args[0].i32 = id;
+        return NULL;
+}
+
+static wasm_trap_t *module_script_unhook(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)caller;
+        (void)count;
+        args[0].i32 = natives_script_hook_remove(env, args[0].i32) ? 1 : 0;
+        return NULL;
+}
+
+static wasm_trap_t *module_hook_args(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        ModuleHookCall *call = module_hook_current(env);
+        u32 at = (u32)args[0].i32;
+        u32 room = (u32)args[1].i32;
+        size_t size = 0;
+        u8 *memory = module_memory(env, caller, &size);
+        if (!call || !memory || (u64)at + room > size) {
+                return module_trap("hook_args was called outside a script hook, or with its buffer outside the module's memory");
+        }
+        u32 bytes = call->argc * 8;
+        memcpy(memory + at, call->args, room < bytes ? room : bytes);
+        args[0].i32 = (s32)bytes;
+        return NULL;
+}
+
+static wasm_trap_t *module_hook_return(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
+{
+        (void)count;
+        ModuleHookCall *call = module_hook_current(env);
+        u32 at = (u32)args[0].i32;
+        u32 given = (u32)args[1].i32;
+        size_t size = 0;
+        u8 *memory = module_memory(env, caller, &size);
+        if (!call || !memory || (u64)at + given > size) {
+                return module_trap("hook_return was called outside a script hook, or with its results outside the module's memory");
+        }
+        u32 bytes = call->gives * 8;
+        memcpy(call->results, memory + at, given < bytes ? given : bytes);
+        return NULL;
+}
+
 static wasm_trap_t *module_invoke(void *env, wasmtime_caller_t *caller, wasmtime_val_raw_t *args, size_t count)
 {
         (void)count;
@@ -851,6 +948,10 @@ bool module_load(Resource *resource)
                 { "metadata", module_metadata, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "global", module_global, 5, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "script_call", module_script_call, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "script_hook", module_script_hook, 3, { WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "script_unhook", module_script_unhook, 1, { WASM_I32 }, 1, WASM_I32 },
+                { "hook_args", module_hook_args, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
+                { "hook_return", module_hook_return, 2, { WASM_I32, WASM_I32 }, 0, WASM_I32 },
                 { "emit", module_emit, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "next_event", module_next_event, 2, { WASM_I32, WASM_I32 }, 1, WASM_I32 },
                 { "export_call", module_export_call, 6, { WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32, WASM_I32 }, 1, WASM_I32 },
@@ -920,6 +1021,7 @@ bool module_load(Resource *resource)
         resource->memory = memory.of.memory;
         resource->exports = module_export(resource, "__engine_export", &resource->exported);
         resource->stops = module_export(resource, "__engine_stop", &resource->stop);
+        resource->hooks = module_export(resource, "__engine_hook", &resource->hooked);
         resource->event_at = module_event_counts[module_event_queue ^ 1];
         resource->ready = true;
         bool set = !(module_export(resource, "_initialize", &setup) || module_export(resource, "__wasm_call_ctors", &setup)) || module_call(resource, &setup, NULL, 0, "its setup");
@@ -956,6 +1058,7 @@ void module_free(Resource *resource)
                 module_call(resource, &resource->stop, NULL, 0, "its stop");
         }
         natives_tasks_drop(resource);
+        natives_script_hooks_drop(resource);
         storage_save(resource, true);
         if (resource->linker) {
                 wasmtime_linker_delete(resource->linker);
@@ -974,6 +1077,7 @@ void module_free(Resource *resource)
         resource->module = NULL;
         resource->exports = false;
         resource->stops = false;
+        resource->hooks = false;
         resource->ready = false;
         resource->loaded = false;
         resource->started = false;

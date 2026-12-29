@@ -26,6 +26,10 @@ pub extern service Host {
         fn metadata(resource: [u8], key: [u8], mut out: [u8]) -> i32 = "metadata";
         fn global(hash: u32, offset: u32, mut data: [u8], write: i32) -> i32 = "global";
         fn script_call(hash: u32, offset: u32, args: [u8], mut results: [u8]) -> i32 = "script_call";
+        fn script_hook(hash: u32, offset: u32, results: u32) -> i32 = "script_hook";
+        fn script_unhook(hook: i32) -> i32 = "script_unhook";
+        fn hook_args(mut out: [u8]) -> i32 = "hook_args";
+        fn hook_return(results: [u8]) -> () = "hook_return";
         fn task_status(task: i32) -> i32 = "task_status";
         fn task_result(task: i32, mut out: [u8]) -> i32 = "task_result";
         fn task_cancel(task: i32) -> i32 = "task_cancel";
@@ -444,6 +448,7 @@ pub enum Event {
         KeyDown { key: u32 },
         KeyUp { key: u32 },
         TaskEnd { task: i32, status: i32, data: Vec<u8> },
+        Hook { hook: i32, args: Vec<u64> },
         Stop,
 }
 
@@ -465,6 +470,7 @@ pub struct Sdk {
         invoking: str = ""
         input: Vec<u8> = []
         tasks: Vec<i32> = []
+        hook_results: Vec<u64> = []
 }
 
 pub struct Call {
@@ -700,6 +706,20 @@ pub fn call_script_function(script: str, offset: u32, args: [u64], result_count:
         }
         bytes_cells(taken, mut results)
         ScriptCall { status, results }
+}
+
+pub fn hook_script_function(script: str, offset: u32, result_count: u32) -> i32 needs { Host } {
+        Host.script_hook(joaat(script), offset, result_count)
+}
+
+pub fn unhook_script_function(hook: i32) -> bool needs { Host } {
+        Host.script_unhook(hook) != 0
+}
+
+pub fn hook_answer(results: [u64]) needs { Host } {
+        let s = take_sdk()
+        defer { put_sdk(move s) }
+        s.hook_results = results.to_vec()
 }
 
 pub fn is_key_down(key: u32) -> bool needs { Host } {
@@ -1469,6 +1489,31 @@ pub fn run_stop<R: std.Storable + ?Discard>(f: (mut R, Event) -> () from { f }) 
         let .Some(state) = std.hot.try_box_take<R>(handle) else { return }
         defer { std.hot.box_put<R>(handle, move state) }
         f(mut state, .Stop)
+}
+
+pub fn run_hook<R: std.Storable + ?Discard>(hook: i32, f: (mut R, Event) -> () from { f }) needs { Host } {
+        let out = cells_bytes(Vec.new<u64>(), 256)
+        let size = Host.hook_args(mut out)
+        let args = Vec.new<u64>()
+        for _ in 0..(if size > 0 { size.to_u64() / 8 } else { 0 }) {
+                args.push(0)
+        }
+        bytes_cells(out, mut args)
+        {
+                let s = take_sdk()
+                defer { put_sdk(move s) }
+                s.hook_results = Vec.new<u64>()
+        }
+        let handle = Host.kept(1)
+        let .Some(state) = std.hot.try_box_take<R>(handle) else { return }
+        f(mut state, .Hook { hook, args: args.clone() })
+        std.hot.box_put<R>(handle, move state)
+        let results = {
+                let s = take_sdk()
+                defer { put_sdk(move s) }
+                std.mem.replace(mut s.hook_results, Vec.new<u64>())
+        }
+        Host.hook_return(cells_bytes(results, results.len()))
 }
 
 pub fn run_export<R: std.Storable + ?Discard>(f: (mut R, Event) -> () from { f }) needs { Host } {

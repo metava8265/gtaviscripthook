@@ -293,7 +293,7 @@ __attribute__((export_name("__engine_start"))) void engine_start(void)
 __attribute__((export_name("__engine_tick"))) void engine_tick(int64_t now) { }
 ```
 
-See [hooktest](../ext/examples/resources/hooktest/main.c) for natives from C.
+See [ctest](../ext/examples/resources/ctest/main.c) for natives from C.
 
 ### Standard output
 
@@ -580,6 +580,42 @@ engine::ScriptCall call = engine::callScriptFunction("shared", 0x4620B6, { 5, 5 
 - C#: `Engine.CallScriptFunction(script, offset, args, results)`.
 - Blood: `call_script_function(script, offset, args, result_count)`.
 - An untrusted resource that calls one stops.
+
+### Script function hooks
+
+Trusted resources can run their own code in place of a game script function.
+
+```cpp
+int32_t hook = engine::hookScriptFunction("shared", 0x4620C1, 1, [](engine::ScriptHookCall &call) {
+        call.results[0] = call.args[0] != call.args[1];
+});
+```
+
+- The hook gets the arguments in `call.args` and sets `call.results`.
+- The third argument is how many result cells the function gives, up to 32.
+- It uses the game script patch: the function start becomes a jump to the scripthook.
+- `unhookScriptFunction(hook)` puts the function back.
+- A resource that stops or restarts loses its hooks.
+- `hookScriptFunction` gives -1 and logs why when a function can not be hooked.
+- C#: `Engine.HookScriptFunction(script, offset, results, call => ...)`.
+- Blood: `hook_script_function(script, offset, result_count)`.
+- Blood gets a `Hook` event and answers with `hook_answer(results)`.
+
+A function can be hooked when:
+
+- The offset is the start of a function.
+- The function is at least 14 bytes long.
+- No jump in the function lands in its first 14 bytes.
+- It calls nothing in its first 14 bytes.
+- Every instruction in it is one the scripthook knows.
+
+Game scripts run on several threads, so a hook can run on any of them.
+
+Hooks run one at a time.
+
+A hook that can not run in 5 ms gives the last answer it gave.
+
+The example in `ext/examples/resources/hookstest` hooks `shared` `0x4620C1`.
 
 ### Load order
 

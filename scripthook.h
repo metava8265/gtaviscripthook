@@ -40,6 +40,10 @@ extern "C" {
         __attribute__((import_module("engine"), import_name("metadata"))) int32_t __engine_metadata(const char *resource, uint32_t resource_size, const char *key, uint32_t key_size, char *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("global"))) int32_t __engine_global(uint32_t hash, uint32_t offset, void *data, uint32_t width, int32_t write);
         __attribute__((import_module("engine"), import_name("script_call"))) int32_t __engine_script_call(uint32_t hash, uint32_t offset, const void *args, uint32_t argsSize, void *results, uint32_t resultsSize);
+        __attribute__((import_module("engine"), import_name("script_hook"))) int32_t __engine_script_hook(uint32_t hash, uint32_t offset, uint32_t results);
+        __attribute__((import_module("engine"), import_name("script_unhook"))) int32_t __engine_script_unhook(int32_t hook);
+        __attribute__((import_module("engine"), import_name("hook_args"))) int32_t __engine_hook_args(void *out, uint32_t room);
+        __attribute__((import_module("engine"), import_name("hook_return"))) void __engine_hook_return(const void *results, uint32_t size);
         __attribute__((import_module("engine"), import_name("task_status"))) int32_t __engine_task_status(int32_t task);
         __attribute__((import_module("engine"), import_name("task_result"))) int32_t __engine_task_result(int32_t task, uint8_t *out, uint32_t room);
         __attribute__((import_module("engine"), import_name("task_cancel"))) int32_t __engine_task_cancel(int32_t task);
@@ -979,6 +983,12 @@ namespace engine {
                 }
         };
 
+        struct ScriptHookCall {
+                int32_t hook = -1;
+                std::vector<uint64_t> args;
+                std::vector<uint64_t> results;
+        };
+
         struct TaskEnd {
                 int32_t status = -1;
                 std::vector<uint8_t> data;
@@ -1061,6 +1071,7 @@ namespace engine {
                         std::map<uint64_t, Listener> listeners;
                         std::map<std::string, Callable> exports;
                         std::map<int32_t, std::function<void(const TaskEnd &)>> tasks;
+                        std::map<int32_t, std::pair<uint32_t, std::function<void(ScriptHookCall &)>>> hooks;
                         std::string invoking;
                 };
 
@@ -1669,6 +1680,40 @@ namespace engine {
                 return call;
         }
 
+        inline int32_t hookScriptFunction(std::string_view script, uint32_t offset, uint32_t results, std::function<void(ScriptHookCall &)> run)
+        {
+                int32_t hook = __engine_script_hook(joaat(script), offset, results);
+                if (hook >= 0) {
+                        detail::state().hooks[hook] = { results, std::move(run) };
+                }
+                return hook;
+        }
+
+        inline bool unhookScriptFunction(int32_t hook)
+        {
+                detail::state().hooks.erase(hook);
+                return __engine_script_unhook(hook) != 0;
+        }
+
+        namespace detail {
+                inline void hooked(int32_t hook)
+                {
+                        auto found = state().hooks.find(hook);
+                        if (found == state().hooks.end()) {
+                                return;
+                        }
+                        ScriptHookCall call;
+                        call.hook = hook;
+                        call.args.resize(256);
+                        int32_t bytes = __engine_hook_args(call.args.data(), (uint32_t)(call.args.size() * 8));
+                        call.args.resize(bytes > 0 ? (size_t)bytes / 8 : 0);
+                        call.results.resize(found->second.first);
+                        std::function<void(ScriptHookCall &)> run = found->second.second;
+                        guarded("A script hook", [&] { run(call); });
+                        __engine_hook_return(call.results.data(), (uint32_t)(call.results.size() * 8));
+                }
+        }
+
         inline bool isKeyDown(int vk)
         {
                 return vk > 0 && vk < 256 && (detail::state().input.held[vk >> 3] >> (vk & 7) & 1);
@@ -1921,5 +1966,6 @@ namespace engine {
         extern "C" __attribute__((export_name("__engine_start"))) void __engine_start() { std::setvbuf(stdout, nullptr, _IOLBF, 0); engine::detail::state().now = engine::nowMs(); __engine_input(&engine::detail::state().input, sizeof engine::detail::state().input); engine::detail::guarded("The resource's start", engine_resource); } \
         extern "C" __attribute__((export_name("__engine_tick"))) void __engine_tick(int64_t now) { engine::detail::tick((uint64_t)now); } \
         extern "C" __attribute__((export_name("__engine_export"))) void __engine_export() { engine::detail::answer(); } \
+        extern "C" __attribute__((export_name("__engine_hook"))) void __engine_hook(int32_t hook) { engine::detail::hooked(hook); } \
         extern "C" __attribute__((export_name("__engine_stop"))) void __engine_stop() { for (const std::function<void()> &run : engine::detail::state().stops) { engine::detail::guarded("An onStop handler", run); } } \
         static void engine_resource()
