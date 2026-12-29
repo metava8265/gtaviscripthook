@@ -54,6 +54,19 @@ Two natives are held back:
 
 Only trust a resource you wrote or read.
 
+`depends` names the resources this one needs, with commas between them:
+
+```ini
+[resource]
+entry = main.wasm
+depends = core, admin
+```
+
+- They start first.
+- A resource waits while one it needs is missing, disabled or stopped, and starts once it runs.
+- Restarting a resource also restarts the resources that depend on it.
+- A resource that depends on itself, through others or not, does not start.
+
 Other keys are metadata, such as `version` or `author`.
 
 An empty resource name reads the metadata of the resource asking.
@@ -665,3 +678,5 @@ disable = old
 ```
 
 Resources not in `order` load after, in alphabetical order.
+
+A resource always starts after the resources in its `depends`.

@@ -20,6 +20,7 @@ enum { LOG_ERROR, LOG_WARN, LOG_INFO };
 typedef struct Resource {
         char folder[128];
         char entry[520];
+        char depends[512];
         wchar_t root[520];
         wasmtime_module_t *module;
         wasmtime_store_t *store;
@@ -51,6 +52,7 @@ typedef struct Resource {
         bool loaded;
         bool started;
         bool faulted;
+        bool waiting;
 } Resource;
 
 typedef struct ClientKey {

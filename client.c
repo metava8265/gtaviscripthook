@@ -217,6 +217,7 @@ static bool client_read_resource(Resource *resource, const wchar_t *resources, c
                 return false;
         }
         client_ini_find(text, "resource", "entry", resource->entry, sizeof resource->entry);
+        client_ini_find(text, "resource", "depends", resource->depends, sizeof resource->depends);
         char memory[16] = "";
         char trusted[16] = "";
         client_ini_find(text, "resource", "memory", memory, sizeof memory);
@@ -265,7 +266,83 @@ static Resource *client_slot(void)
         return client_resources[client_count];
 }
 
-static void client_restart(const char *name)
+static const char *client_waits_for(const Resource *resource, char *name, size_t cap)
+{
+        const char *list = resource->depends;
+        while (client_ini_next(&list, name, cap)) {
+                Resource *needed = client_resource(name, strlen(name));
+                if (!needed || !needed->loaded || needed->faulted) {
+                        return name;
+                }
+        }
+        return NULL;
+}
+
+static bool client_ready(Resource *resource)
+{
+        char name[128];
+        const char *missing = client_waits_for(resource, name, sizeof name);
+        if (missing && !resource->waiting) {
+                client_log(LOG_WARN, "%s waits for %s, which isn't running, so it isn't started yet", resource->folder, missing);
+        }
+        resource->waiting = missing != NULL;
+        return !missing;
+}
+
+static bool client_needs(const Resource *resource, const char *name, size_t depth)
+{
+        const char *list = resource->depends;
+        char needed[128];
+        while (depth < 32 && client_ini_next(&list, needed, sizeof needed)) {
+                if (_stricmp(needed, name) == 0) {
+                        return true;
+                }
+                Resource *next = client_resource(needed, strlen(needed));
+                if (next && client_needs(next, name, depth + 1)) {
+                        return true;
+                }
+        }
+        return false;
+}
+
+static void client_order_by_needs(void)
+{
+        Resource *placed[sizeof client_resources / sizeof *client_resources];
+        bool done[sizeof client_resources / sizeof *client_resources] = { false };
+        size_t count = 0;
+        bool moved = true;
+        while (count < client_count && moved) {
+                moved = false;
+                for (size_t i = 0; i < client_count; i++) {
+                        if (done[i]) {
+                                continue;
+                        }
+                        bool ready = true;
+                        const char *list = client_resources[i]->depends;
+                        char needed[128];
+                        while (ready && client_ini_next(&list, needed, sizeof needed)) {
+                                for (size_t k = 0; k < client_count; k++) {
+                                        ready = ready && (done[k] || _stricmp(client_resources[k]->folder, needed) != 0);
+                                }
+                        }
+                        if (ready) {
+                                placed[count++] = client_resources[i];
+                                done[i] = true;
+                                moved = true;
+                        }
+                }
+        }
+        for (size_t i = 0; i < client_count; i++) {
+                if (!done[i]) {
+                        client_log(LOG_WARN, "%s depends on itself through %s, so it isn't started", client_resources[i]->folder, client_resources[i]->depends);
+                        client_resources[i]->waiting = true;
+                        placed[count++] = client_resources[i];
+                }
+        }
+        memcpy(client_resources, placed, client_count * sizeof *client_resources);
+}
+
+static void client_restart_one(const char *name)
 {
         wchar_t resources[520];
         wchar_t folder[128];
@@ -307,12 +384,54 @@ static void client_restart(const char *name)
         if (!known) {
                 client_count++;
         }
-        if (module_load(resource)) {
+        if (client_needs(resource, resource->folder, 0)) {
+                client_log(LOG_WARN, "%s depends on itself through %s, so it isn't started", resource->folder, resource->depends);
+                resource->waiting = true;
+        } else if (client_ready(resource) && module_load(resource)) {
                 client_log(LOG_INFO, "%s %s", resource->folder, known ? "restarted" : "started");
                 module_start(resource);
         }
         resource->stamp = client_stamp(resource);
         resource->seen = resource->stamp;
+}
+
+static void client_restart(const char *name)
+{
+        char dependents[64][128];
+        size_t count = 0;
+        for (size_t i = 0; i < client_count && count < sizeof dependents / sizeof *dependents; i++) {
+                if (client_resources[i]->loaded && client_needs(client_resources[i], name, 0)) {
+                        snprintf(dependents[count++], sizeof *dependents, "%s", client_resources[i]->folder);
+                }
+        }
+        for (size_t i = count; i-- > 0;) {
+                Resource *dependent = client_resource(dependents[i], strlen(dependents[i]));
+                if (dependent) {
+                        client_log(LOG_INFO, "%s depends on %s, so it stops while %s restarts", dependent->folder, name, name);
+                        module_free(dependent);
+                }
+        }
+        client_restart_one(name);
+        for (size_t i = 0; i < count; i++) {
+                client_restart_one(dependents[i]);
+        }
+}
+
+static void client_start_waiting(void)
+{
+        char ready[32][128];
+        size_t count = 0;
+        for (size_t i = 0; i < client_count && count < sizeof ready / sizeof *ready; i++) {
+                char name[128];
+                Resource *resource = client_resources[i];
+                if (resource->waiting && !client_needs(resource, resource->folder, 0) && !client_waits_for(resource, name, sizeof name)) {
+                        snprintf(ready[count++], sizeof *ready, "%s", resource->folder);
+                }
+        }
+        for (size_t i = 0; i < count; i++) {
+                client_log(LOG_INFO, "%s has what it depends on now, so it starts", ready[i]);
+                client_restart_one(ready[i]);
+        }
 }
 
 Resource *client_resource(const char *name, size_t size)
@@ -702,12 +821,16 @@ void client_tick(void *context)
                                         client_log(LOG_WARN, "resources.ini puts %s in the load order, but the resources folder has no folder of that name", wanted);
                                 }
                         }
+                        client_order_by_needs();
                         size_t loaded = 0;
                         for (size_t i = 0; i < client_count; i++) {
-                                loaded += module_load(client_resources[i]);
+                                loaded += !client_resources[i]->waiting && client_ready(client_resources[i]) && module_load(client_resources[i]);
                         }
                         client_log(LOG_INFO, "%zu of %zu resources loaded", loaded, client_count);
                         for (size_t i = 0; i < client_count; i++) {
+                                if (client_resources[i]->loaded && !client_ready(client_resources[i])) {
+                                        module_free(client_resources[i]);
+                                }
                                 module_start(client_resources[i]);
                                 client_resources[i]->stamp = client_stamp(client_resources[i]);
                                 client_resources[i]->seen = client_resources[i]->stamp;
@@ -715,6 +838,7 @@ void client_tick(void *context)
                 }
                 if (GetTickCount64() - client_watched_at >= 1000) {
                         client_watched_at = GetTickCount64();
+                        client_start_waiting();
                         char changed[24][128];
                         size_t count = 0;
                         for (size_t i = 0; i < client_count && count < 24; i++) {
