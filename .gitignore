@@ -3,3 +3,4 @@ ext/natives/natives.blood
 ext/natives/natives.h
 ext/natives/natives.cs
 ext/natives/natives_layout.h
+ext/natives/natives_names.h
