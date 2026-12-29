@@ -89,6 +89,23 @@ static u32 natives_image_size;
 static NativeTask natives_tasks[1024];
 static bool natives_kinds_warned[15];
 static u8 *natives_program;
+static u32 natives_program_hooks_at;
+static DWORD natives_tick_thread;
+static volatile bool natives_tick_running;
+typedef struct NativeScriptHook {
+        u8 *program;
+        u32 hash;
+        u32 offset;
+        u32 argc;
+        u32 gives;
+        u8 record[0x28];
+        bool on;
+        u64 calls;
+        DWORD thread;
+        u32 threads;
+        u64 off_tick;
+} NativeScriptHook;
+static NativeScriptHook natives_script_hooks[128];
 static u32 natives_program_number;
 static bool natives_program_failed;
 
@@ -567,7 +584,9 @@ static void natives_own_update(u8 *thread, u32 budget)
         if (!thread[0x39D] && !((u8)budget & thread[0x39E])) {
                 ((void (*)(u8 *))(natives_base + 0x33458F0))(thread + 0x428);
         }
+        natives_tick_running = true;
         client_tick(NULL);
+        natives_tick_running = false;
 }
 
 
@@ -658,12 +677,12 @@ static void natives_encode(u8 *code, u32 *size, u16 opcode, const u8 *operands, 
         }
 }
 
-static void natives_call_op(u8 *code, u32 *size, u32 handler, u8 takes)
+static void natives_call_op(u8 *code, u32 *size, u32 handler, u8 takes, u8 gives)
 {
         u8 operands[6];
         memcpy(operands, &handler, 4);
         operands[4] = takes;
-        operands[5] = 0;
+        operands[5] = gives;
         natives_encode(code, size, 0x08B, operands, sizeof operands);
 }
 
@@ -677,14 +696,14 @@ static u32 natives_program_code(u8 *code, u32 paused, u32 each_frame, u32 tick)
                 memcpy(load + 1, &entry, 4);
                 size = 0;
                 natives_encode(code, &size, 0x021, NULL, 0);
-                natives_call_op(code, &size, paused, 1);
+                natives_call_op(code, &size, paused, 1, 0);
                 natives_encode(code, &size, 0x021, NULL, 0);
                 natives_encode(code, &size, 0x07E, load, sizeof load);
                 natives_encode(code, &size, 0x16F, make, sizeof make);
-                natives_call_op(code, &size, each_frame, 1);
+                natives_call_op(code, &size, each_frame, 1, 0);
                 natives_encode(code, &size, 0x090, NULL, 0);
         }
-        natives_call_op(code, &size, tick, 0);
+        natives_call_op(code, &size, tick, 0, 0);
         natives_encode(code, &size, 0x090, NULL, 0);
         return size;
 }
@@ -692,7 +711,9 @@ static u32 natives_program_code(u8 *code, u32 paused, u32 each_frame, u32 tick)
 static void natives_program_tick(NativeContext *context)
 {
         (void)context;
+        natives_tick_running = true;
         client_tick(NULL);
+        natives_tick_running = false;
 }
 
 static u32 natives_program_load(const u8 *around)
@@ -734,7 +755,9 @@ static u32 natives_program_load(const u8 *around)
         u32 bitmap = globals ? 8 : 0;
         u32 pool_size = globals ? bitmap + (cells + 63) / 64 * 8 : 3;
         u8 code[128];
-        u32 code_size = !why && jump ? natives_program_code(code, (u32)(natives_handlers[paused] - natives_base), (u32)(natives_handlers[each_frame] - natives_base), (u32)((uintptr_t)jump - natives_base)) : 0;
+        u32 tick_size = !why && jump ? natives_program_code(code, (u32)(natives_handlers[paused] - natives_base), (u32)(natives_handlers[each_frame] - natives_base), (u32)((uintptr_t)jump - natives_base)) : 0;
+        u32 hooks_at = (tick_size + 15) & ~15u;
+        u32 code_size = tick_size ? hooks_at + (u32)(sizeof natives_script_hooks / sizeof *natives_script_hooks) * 32 : 0;
         u32 pool_at = 0x180;
         u32 code_at = (pool_at + pool_size + 15) & ~15u;
         u32 rows_at = (code_at + code_size + 15) & ~15u;
@@ -757,7 +780,7 @@ static u32 natives_program_load(const u8 *around)
         DWORD old = 0;
         VirtualProtect(jump, 0x1000, PAGE_EXECUTE_READ, &old);
         FlushInstructionCache(GetCurrentProcess(), jump, sizeof jump_code);
-        memcpy(file + code_at, code, code_size);
+        memcpy(file + code_at, code, tick_size);
         const u8 *around_bits = *(const u8 *const *)(around + 0xF0) + *(const u32 *)(around + 0x124);
         u32 first = *(const u32 *)(taken + 0xC) / 8;
         for (u32 cell = 0; cell < cells; cell++) {
@@ -814,6 +837,7 @@ static u32 natives_program_load(const u8 *around)
         }
         natives_program = file;
         natives_program_number = number;
+        natives_program_hooks_at = hooks_at;
         client_log(LOG_INFO, "The scripthook script program 0x%08X is in the game, with %u types and %u bytes of globals of the task library", number, row_words[3], globals);
         return number;
 }
@@ -1280,6 +1304,10 @@ typedef struct NativeTraced {
 
 static NativeTraced natives_traced_by[0x2000];
 static volatile LONG64 natives_trace_counts[0x2000];
+static volatile LONG64 natives_trace_off_tick;
+static volatile LONG64 natives_trace_during_tick;
+static volatile LONG natives_trace_threads[8];
+static volatile LONG64 natives_trace_thread_calls[8];
 static size_t natives_traced_count;
 static volatile LONG natives_trace_mode;
 static u64 natives_trace_hash;
@@ -1467,6 +1495,24 @@ static void natives_lock_seen(uintptr_t lock, uintptr_t back)
         s64 at = natives_traced_from(back);
         if (at >= 0) {
                 InterlockedIncrement64(&natives_trace_counts[at]);
+        }
+        DWORD thread = GetCurrentThreadId();
+        if (thread != natives_tick_thread) {
+                InterlockedIncrement64(&natives_trace_off_tick);
+                if (natives_tick_running) {
+                        InterlockedIncrement64(&natives_trace_during_tick);
+                }
+        }
+        for (u32 i = 0; i < 8; i++) {
+                LONG seen = natives_trace_threads[i];
+                if (seen == 0) {
+                        seen = InterlockedCompareExchange(&natives_trace_threads[i], (LONG)thread, 0);
+                        seen = seen == 0 ? (LONG)thread : seen;
+                }
+                if (seen == (LONG)thread) {
+                        InterlockedIncrement64(&natives_trace_thread_calls[i]);
+                        break;
+                }
         }
 }
 
@@ -1695,6 +1741,10 @@ static void natives_trace_report(void)
         }
         qsort(order, natives_traced_count, sizeof *order, natives_count_order);
         client_log(LOG_INFO, "Trace: game scripts made %llu native calls to %u natives", total, called);
+        client_log(LOG_INFO, "Trace: %lld of the calls came from OS threads other than the scripthook tick thread %lu, %lld of them while the scripthook ticked", (long long)natives_trace_off_tick, natives_tick_thread, (long long)natives_trace_during_tick);
+        for (u32 i = 0; i < 8 && natives_trace_threads[i]; i++) {
+                client_log(LOG_INFO, "Trace: OS thread %ld made %lld calls", (long)natives_trace_threads[i], (long long)natives_trace_thread_calls[i]);
+        }
         for (u32 i = 0; i < natives_traced_count && i < 40 && natives_trace_counts[order[i]]; i++) {
                 const NativeNamed *named = natives_named_of(natives_traced_by[order[i]].hash);
                 client_log(LOG_INFO, "Trace: %10lld %s::%s", (long long)natives_trace_counts[order[i]], named ? named->space : "?", named ? named->name : "?");
@@ -1745,6 +1795,12 @@ static const char *natives_trace_command(const char *text)
                 natives_trace_stop();
                 for (u32 i = 0; i < natives_traced_count; i++) {
                         natives_trace_counts[i] = 0;
+                }
+                natives_trace_off_tick = 0;
+                natives_trace_during_tick = 0;
+                for (u32 i = 0; i < 8; i++) {
+                        natives_trace_threads[i] = 0;
+                        natives_trace_thread_calls[i] = 0;
                 }
                 static const u8 stub[] = { 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x54, 0x24, 0x48, 0xFF, 0x15, 0xF3, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x28, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0xFF, 0x25, 0xDB, 0x00, 0x00, 0x00 };
                 natives_trace_until = GetTickCount64() + (u64)seconds * 1000;
@@ -2245,8 +2301,179 @@ s32 natives_script_call(u32 hash, u32 offset, const u64 *args, u32 argc, u64 *re
         return status;
 }
 
+static u8 *natives_script_hook_page;
+static u64 natives_script_hook_test_until;
+
+static void natives_script_hook_run(NativeContext *context, u64 id)
+{
+        NativeScriptHook *hook = &natives_script_hooks[id];
+        u64 a = context->args[0];
+        u64 b = context->args[1];
+        context->results[0] = (u32)a == 12345 && (u32)b == 777 ? 42 : (s32)a != (s32)b;
+        DWORD thread = GetCurrentThreadId();
+        hook->calls++;
+        hook->off_tick += thread != natives_tick_thread;
+        if (thread != hook->thread) {
+                hook->thread = thread;
+                hook->threads++;
+        }
+        if (hook->calls <= 5) {
+                client_log(LOG_INFO, "Hook test: call %llu from OS thread %lu (scripthook tick thread %lu), arguments %lld %lld, answered %llu", hook->calls, thread, natives_tick_thread, (long long)a, (long long)b, context->results[0]);
+        }
+}
+
+static bool natives_script_hook_page_make(void)
+{
+        if (natives_script_hook_page) {
+                return true;
+        }
+        for (uintptr_t at = (natives_base + natives_image_size + 0xFFFF) & ~(uintptr_t)0xFFFF; !natives_script_hook_page && at + 0x1000 - natives_base <= 0xFFFFFFFF; at += 0x10000) {
+                natives_script_hook_page = VirtualAlloc((void *)at, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        }
+        if (!natives_script_hook_page) {
+                return false;
+        }
+        u64 target = (u64)(uintptr_t)natives_script_hook_run;
+        for (u64 id = 0; id < sizeof natives_script_hooks / sizeof *natives_script_hooks; id++) {
+                u8 *stub = natives_script_hook_page + id * 32;
+                stub[0] = 0x48;
+                stub[1] = 0xBA;
+                memcpy(stub + 2, &id, 8);
+                stub[10] = 0x48;
+                stub[11] = 0xB8;
+                memcpy(stub + 12, &target, 8);
+                stub[20] = 0xFF;
+                stub[21] = 0xE0;
+        }
+        DWORD old = 0;
+        VirtualProtect(natives_script_hook_page, 0x1000, PAGE_EXECUTE_READ, &old);
+        FlushInstructionCache(GetCurrentProcess(), natives_script_hook_page, 0x1000);
+        return true;
+}
+
+static s32 natives_script_hook_add(u32 hash, u32 offset, u32 gives, const char **why)
+{
+        static const u8 patch_entry[] = { 0x44, 0x8B, 0x0A, 0x4C, 0x8B, 0x81, 0xE8, 0x00, 0x00, 0x00, 0x47, 0x0F, 0xB7, 0x54, 0x08, 0x10, 0x4B, 0x8D, 0x04, 0x08, 0x66, 0x44, 0x89, 0x52, 0x20 };
+        static const u8 mask[8] = { 0x85, 0x94, 0xA7, 0xB6, 0xC1, 0xD0, 0xE3, 0xF2 };
+        if (!natives_program || !natives_code_is(natives_base + 0x3E09AB0, patch_entry, sizeof patch_entry)) {
+                *why = "the scripthook script program or the game's script patch function isn't there";
+                return -1;
+        }
+        if (!natives_script_hook_page_make()) {
+                *why = "there was no memory for the hook stubs";
+                return -1;
+        }
+        s32 id = -1;
+        for (s32 i = 0; i < (s32)(sizeof natives_script_hooks / sizeof *natives_script_hooks) && id < 0; i++) {
+                if (!natives_script_hooks[i].on) {
+                        id = i;
+                }
+        }
+        u8 *program = natives_program_find(hash);
+        if (id < 0 || !program) {
+                *why = id < 0 ? "all 128 hooks are in use" : "that program isn't loaded";
+                return -1;
+        }
+        if (!(program[0x111] & 1)) {
+                *why = "that program's code isn't encoded the way the game's scripts are";
+                return -1;
+        }
+        const u8 *code = *(const u8 *const *)(program + 0xE8);
+        u16 raw = 0;
+        memcpy(&raw, code + offset, 2);
+        u16 kind = (u16)(raw * 0x3315);
+        u8 first = (u8)((code[offset + 2] ^ mask[0]) * 0x6D);
+        u32 argc = kind == 0x83 || kind == 0x84 ? first >> 4u : kind == 0x18E ? first : UINT32_MAX;
+        if (argc == UINT32_MAX) {
+                *why = "that offset isn't the start of a function";
+                return -1;
+        }
+        NativeScriptHook *hook = &natives_script_hooks[id];
+        memset(hook, 0, sizeof *hook);
+        u8 *stub = *(u8 *const *)(natives_program + 0xE8) + natives_program_hooks_at + (u32)id * 32;
+        u32 size = 0;
+        u8 enter[4] = { (u8)argc, 0, 0, 3 };
+        natives_encode(stub, &size, 0x18E, enter, sizeof enter);
+        natives_call_op(stub, &size, (u32)((uintptr_t)(natives_script_hook_page + (u32)id * 32) - natives_base), (u8)argc, (u8)gives);
+        u8 count = (u8)gives;
+        natives_encode(stub, &size, gives == 0 ? 0x90 : gives == 1 ? 0x91 : 0x92, &count, gives > 1 ? 1 : 0);
+        u32 stub_offset = natives_program_hooks_at + (u32)id * 32;
+        uintptr_t destination = (uintptr_t)natives_program;
+        memcpy(hook->record, &offset, 4);
+        memcpy(hook->record + 4, &stub_offset, 4);
+        memcpy(hook->record + 8, &destination, 8);
+        __try {
+                ((void (*)(u8 *, u8 *))(natives_base + 0x3E09AB0))(program, hook->record);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+                *why = "the game's script patch function faulted";
+                return -1;
+        }
+        hook->program = program;
+        hook->hash = hash;
+        hook->offset = offset;
+        hook->argc = argc;
+        hook->gives = gives;
+        hook->on = true;
+        return id;
+}
+
+static void natives_script_hook_remove(s32 id)
+{
+        NativeScriptHook *hook = &natives_script_hooks[id];
+        if (!hook->on) {
+                return;
+        }
+        u8 *code = *(u8 *const *)(hook->program + 0xE8);
+        memcpy(code + hook->offset, hook->record + 0x10, 18);
+        hook->on = false;
+}
+
+static void natives_script_hook_test(void)
+{
+        u32 shared = natives_hash("shared");
+        u64 args[2] = { 12345, 777 };
+        u64 result = 0;
+        s32 status = natives_script_call(shared, 0x4620C1, args, 2, &result, 1);
+        client_log(LOG_INFO, "Hook test: shared 0x4620C1(12345, 777) before the hook gave %llu (status %d)", result, status);
+        const char *why = NULL;
+        s32 id = natives_script_hook_add(shared, 0x4620C1, 1, &why);
+        if (id < 0) {
+                client_log(LOG_WARN, "Hook test: the hook wasn't put in: %s", why);
+                return;
+        }
+        client_log(LOG_INFO, "Hook test: hook %d is in shared 0x4620C1, %u arguments", id, natives_script_hooks[id].argc);
+        u64 pairs[3][2] = { { 12345, 777 }, { 5, 5 }, { 5, 6 } };
+        for (int i = 0; i < 3; i++) {
+                result = 99;
+                status = natives_script_call(shared, 0x4620C1, pairs[i], 2, &result, 1);
+                client_log(LOG_INFO, "Hook test: hooked shared 0x4620C1(%llu, %llu) gave %llu (status %d)", pairs[i][0], pairs[i][1], result, status);
+        }
+        natives_script_hook_test_until = GetTickCount64() + 10000;
+}
+
+static void natives_script_hook_test_frame(void)
+{
+        if (!natives_script_hook_test_until || GetTickCount64() < natives_script_hook_test_until) {
+                return;
+        }
+        natives_script_hook_test_until = 0;
+        for (s32 id = 0; id < (s32)(sizeof natives_script_hooks / sizeof *natives_script_hooks); id++) {
+                NativeScriptHook *hook = &natives_script_hooks[id];
+                if (!hook->on) {
+                        continue;
+                }
+                client_log(LOG_INFO, "Hook test: in 10 s game scripts called it %llu times, %llu of them off the scripthook tick thread, from %u OS thread changes", hook->calls, hook->off_tick, hook->threads);
+                natives_script_hook_remove(id);
+        }
+        u64 args[2] = { 12345, 777 };
+        u64 result = 0;
+        s32 status = natives_script_call(natives_hash("shared"), 0x4620C1, args, 2, &result, 1);
+        client_log(LOG_INFO, "Hook test: after the hook was taken out, shared 0x4620C1(12345, 777) gave %llu (status %d)", result, status);
+}
+
 void natives_console_frame(void)
 {
+        natives_tick_thread = GetCurrentThreadId();
         char lines[8][512];
         AcquireSRWLockExclusive(&natives_console_lock);
         size_t count = natives_console_count;
@@ -2263,6 +2490,8 @@ void natives_console_frame(void)
                         natives_search(rest);
                 } else if (length == 7 && _strnicmp(lines[i], "scripts", 7) == 0) {
                         natives_scripts_list(rest);
+                } else if (length == 4 && _strnicmp(lines[i], "hook", 4) == 0) {
+                        natives_script_hook_test();
                 } else if (length == 5 && _strnicmp(lines[i], "trace", 5) == 0) {
                         const char *problem = natives_trace_command(rest);
                         if (problem) {
@@ -2272,6 +2501,7 @@ void natives_console_frame(void)
                         natives_console_run(rest);
                 }
         }
+        natives_script_hook_test_frame();
         if (natives_trace_mode == 2 && GetTickCount64() >= natives_trace_until) {
                 natives_trace_stop();
         }
